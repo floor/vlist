@@ -161,7 +161,16 @@ bun test test/plugins/grid/
 
 # Watch mode
 bun test --watch
+
+# Unit tests for the files changed since origin/main.
+# CI still runs the full suite; this is the local check.
+bun run test:affected
+bun run test:affected --list
 ```
+
+### Affected tests
+
+`bun run test:affected` reads `git diff` against `origin/main` (pass another base as the argument) and runs the unit tests that cover those files. `--list` prints the selection and does not run it. A docs-only change typechecks. Shared code, and any source file the map does not name, runs the full unit suite. The size and heap gates and the browser scripts are printed with the selection. CI runs the full gate either way.
 
 Tests use [Bun's test runner](https://bun.sh/docs/cli/test) with JSDOM for DOM testing. Every domain has corresponding tests mirroring the `src/` structure. Plugin tests use the `createPluginMockContext()` helper from `test/helpers/plugin-context.ts`.
 
