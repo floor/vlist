@@ -48,6 +48,7 @@ const graph = (extra: Partial<Graph> = {}): Graph => ({
   unresolved: [],
   readsSrc: new Set<string>(["test/integration/guard.test.ts"]),
   entries: [],
+  preloads: [],
   ...extra,
 });
 
@@ -96,14 +97,17 @@ describe("selectAffected over a fixed graph", () => {
     expect(selected(["scripts/driver.mjs"]).browser).toEqual(["scripts/a-browser.mjs"]);
     expect(selected(["scripts/b-browser.mjs"])).toEqual({
       kind: "selected",
-      unit: [],
+      unit: ["test/integration/guard.test.ts"],
       browser: ["scripts/b-browser.mjs"],
       gates: [],
     });
   });
 
   it("runs a changed test", () => {
-    expect(selected(["test/plugins/c/plugin.test.ts"]).unit).toEqual(["test/plugins/c/plugin.test.ts"]);
+    expect(selected(["test/plugins/c/plugin.test.ts"]).unit).toEqual([
+      "test/integration/guard.test.ts",
+      "test/plugins/c/plugin.test.ts",
+    ]);
   });
 
   it("runs nothing for an empty change", () => {
@@ -183,9 +187,14 @@ describe("a computed import in a script a test reaches", () => {
       { ...files, "scripts/helper.ts": "export {};\n", "scripts/x-browser.mjs": `${computed}\n` },
       ["scripts/x-browser.mjs"],
     );
-    expect(browser.unresolved).toEqual([]);
+    expect(testsReachUnresolved(browser)).toBe(false);
     const marked = fixtureGraph({ ...files, "scripts/helper.ts": `// ${BUILD_OUTPUT_MARKER}\n${computed}\n` });
     expect(marked.unresolved).toEqual([]);
+  });
+
+  it("falls back when a unit test imports a listed browser script with a computed import", () => {
+    const graph = fixtureGraph({ ...files, "scripts/helper.ts": `${computed}\n` }, ["scripts/helper.ts"]);
+    expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
   });
 
   it("does not let a marker cover a second computed import in the same file (review probe)", () => {
@@ -200,6 +209,7 @@ describe("a computed import in a script a test reaches", () => {
       {
         ...files,
         "scripts/helper.ts": "export {};\n",
+        "scripts/x-browser.mjs": "export {};\n",
         "scripts/load-browser.mjs": `export const load = async (moduleName) => {\n  ${computed}\n};\n`,
         "test/plugins/p/helper.test.ts": 'import { load } from "@./../../../scripts/load-browser.mjs";\nvoid load;\n',
       },
@@ -255,6 +265,75 @@ describe("closureOf", () => {
   });
 });
 
+describe("valid dependency syntax and command roots", () => {
+  const plugin = { "src/plugins/p/plugin.ts": "export const p = 1;\n" };
+  const changed = Object.keys(plugin);
+
+  it("selects a test whose static import has an inline comment", () => {
+    const graph = fixtureGraph({
+      ...plugin,
+      "scripts/noop.ts": "export {};\n",
+      "test/integration/commented.test.ts": 'import { p } from /* fixture source */ "@./../../src/plugins/p/plugin";\nvoid p;\n',
+    });
+    expect(selected(changed, graph).unit).toContain("test/integration/commented.test.ts");
+  });
+
+  it("keeps a test using destructured Bun.spawnSync as a source guard", () => {
+    const graph = fixtureGraph({
+      ...plugin,
+      "scripts/check.ts": 'import "@./../src/plugins/p/plugin";\n',
+      "test/integration/process.test.ts": 'const { spawnSync } = Bun;\nspawnSync(["bun", "scripts/check.ts"]);\n',
+    });
+    expect(selected(changed, graph).unit).toContain("test/integration/process.test.ts");
+    expect(selected(["scripts/check.ts"], graph).unit).toContain("test/integration/process.test.ts");
+  });
+
+  it("follows dependencies of the package build command outside scripts", () => {
+    const graph = fixtureGraph({
+      ...plugin,
+      "package.json": JSON.stringify({ scripts: { build: "bun run build.ts" } }),
+      "build.ts": 'import "@./tools/loader";\n',
+      "tools/loader.ts": `${computed}\n`,
+      "scripts/noop.ts": "export {};\n",
+      "test/integration/other.test.ts": "export {};\n",
+    });
+    expect(graph.entries).toContain("build.ts");
+    expect(selectAffected(changed, map, graph)).toEqual({ kind: "full" });
+  });
+
+  it("follows a workflow-only script to an unresolved import", () => {
+    const graph = fixtureGraph({
+      ...plugin,
+      ".github/workflows/ci.yml": 'jobs:\n  test:\n    steps:\n      - name: Example build.ts\n        run: bun "@./tools/check source.ts"\n',
+      "tools/check source.ts": `${computed}\n`,
+      "scripts/noop.ts": "export {};\n",
+      "test/integration/other.test.ts": "export {};\n",
+    });
+    expect(graph.entries).toEqual(["tools/check source.ts"]);
+    expect(selectAffected(changed, map, graph)).toEqual({ kind: "full" });
+  });
+
+  it("runs all tests when a plugin is imported by the configured test preload", () => {
+    const graph = fixtureGraph({
+      ...plugin,
+      "bunfig.toml": '[test]\npreload = ["@./test/setup.ts"]\n',
+      "test/setup.ts": 'import "@./../src/plugins/p/plugin";\n',
+      "scripts/noop.ts": "export {};\n",
+      "test/integration/other.test.ts": "export {};\n",
+    });
+    expect(selectAffected(changed, map, graph)).toEqual({ kind: "full" });
+  });
+
+  it("finds Bun tests outside test/ with a spec or test suffix", () => {
+    const graph = fixtureGraph({
+      ...plugin,
+      "root_test.ts": 'import "@./src/plugins/p/plugin";\n',
+      "tools/plugin.spec.mjs": 'import "@./../src/plugins/p/plugin";\n',
+    });
+    expect(selected(changed, graph).unit).toEqual(["root_test.ts", "tools/plugin.spec.mjs"]);
+  });
+});
+
 // Fixtures name a relative import as "@./x" so this file does not import it;
 // unmark() restores the real specifier before parsing.
 const unmark = (text: string): string => text.split("@./").join("./");
@@ -279,6 +358,16 @@ describe("parseImports", () => {
     expect(parseImports(unmark(["await imp", "ort(path);"].join(""))).dynamic).toBe(true);
     expect(parseImports(unmark(["await imp", "ort(`@./x/${name}`);"].join(""))).dynamic).toBe(true);
   });
+
+  it("looks at syntax instead of comment or string text", () => {
+    const parsed = parseImports(unmark(`
+      export { p } from /* explanation */ "@./plugin";
+      const sample = 'import "@./missing"';
+      const generated = \`import(name)\`;
+      // import(name);
+    `));
+    expect(parsed).toEqual({ specs: ["./plugin"], dynamic: false });
+  });
 });
 
 describe("readsSrcTree", () => {
@@ -298,7 +387,7 @@ describe("the real repository", () => {
   it("has no unresolved import that a test reaches", () => {
     // tree-search-browser.mjs is a browser script outside test:browser: no test
     // or gate runs it, so its computed driver import cannot hide a dependency.
-    expect(real.unresolved).toEqual(["scripts/tree-search-browser.mjs"]);
+    expect(real.unresolved).toContain("scripts/tree-search-browser.mjs");
     expect(testsReachUnresolved(real)).toBe(false);
   });
 

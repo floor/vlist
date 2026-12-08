@@ -170,7 +170,9 @@ bun run test:affected --list
 
 ### Affected tests
 
-`bun run test:affected` reads `git diff` against `origin/main` (pass another base as the argument) and runs the unit tests that cover those files. `--list` prints the selection and does not run it. A docs-only change typechecks. A change inside a plugin folder selects every test that imports a changed file, directly or transitively (the reverse import graph of `src/`, `test/` and `scripts/`), plus every test that reads `src` as a tree. Any change under `src/` lists every browser script and the size and heap gates; run them yourself, since a subset cannot be proven. Shared source (core, rendering, utils, events, types, constants, index, internals, styles, framework entries), non-TypeScript source, a rename or delete, and an import the graph cannot resolve run the full suite. CI runs the full gate either way.
+`bun run test:affected` compares your changes with `origin/main` by default. Pass another base as the argument or use `--list` to print the selection without running it. Docs-only changes typecheck. The selector follows imports to find affected unit tests and includes tests that can read files, invoke the compiler, or start subprocesses. Changes to shared source, non-TypeScript source, or a test preload dependency run the full suite. So do renames, deletes, and imports that the graph cannot resolve from a test or a declared command.
+
+Any change under `src/` lists all browser scripts and the size and heap gates for you to run separately. Static selection cannot trace generated code evaluated at runtime, such as code handed to `eval` or `new Function`. CI always runs the full gate.
 
 Tests use [Bun's test runner](https://bun.sh/docs/cli/test) with JSDOM for DOM testing. Every domain has corresponding tests mirroring the `src/` structure. Plugin tests use the `createPluginMockContext()` helper from `test/helpers/plugin-context.ts`.
 

@@ -4,15 +4,15 @@
  *   bun run test:affected [base]     # default base origin/main
  *   bun run test:affected --list
  *
- * The selection is safe by construction, not by a hand-kept map:
+ * Selection uses the reverse import graph:
  *
  * - Shared source (core, rendering, utils, events, types, constants, index,
  *   internals, styles, frameworks), any non-TypeScript file under src/, a
  *   renamed or deleted file, and any import the graph cannot resolve run the
  *   full suite.
  * - A change inside a plugin folder selects every test that imports a changed
- *   file directly or transitively (reverse import graph over src/, test/ and
- *   scripts/), plus every test that reads src as a tree (a repo-level guard).
+ *   file directly or transitively, plus tests that can read source outside
+ *   the import graph or start subprocesses.
  * - Any change under src/ lists every browser script: a subset cannot be
  *   proven, and a plugin can build on another (table on grid).
  * - A docs-only change typechecks.
@@ -22,8 +22,9 @@
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, normalize, relative } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, normalize, relative } from "node:path";
+import ts from "typescript";
 import map from "./test-map.json";
 
 export interface TestMap {
@@ -35,7 +36,7 @@ export interface TestMap {
   browsers: string[];
 }
 
-/** The import graph of src/, test/ and scripts/. Paths are repo-relative. */
+/** Import graph and command entry points. Paths are repo-relative. */
 export interface Graph {
   /** file to the repo-relative files it imports, resolved */
   imports: Map<string, string[]>;
@@ -43,8 +44,10 @@ export interface Graph {
   unresolved: string[];
   /** files that read src through the filesystem, a glob or the compiler, or start a subprocess */
   readsSrc: Set<string>;
-  /** scripts/ files that package.json scripts run (CI entry points) */
+  /** Files run by package scripts or workflows, except the dedicated browser lane. */
   entries: string[];
+  /** Modules loaded before every test. */
+  preloads: string[];
 }
 
 export type Selection =
@@ -68,19 +71,14 @@ const uniq = (paths: Iterable<string>): string[] => [...new Set(paths)].sort();
 
 const ROOT = join(import.meta.dir, "..");
 
-const SOURCE_EXT = /\.(?:ts|tsx|mjs|js)$/;
+const SOURCE_EXT = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const isTypeScript = (file: string): boolean => /\.tsx?$/.test(file);
-const isTest = (file: string): boolean => file.startsWith("test/") && file.endsWith(".test.ts");
+const isTest = (file: string): boolean => /[._](?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)$/.test(file);
 
 /** src/plugins/<name>/file — the only source that may select a subset. */
 const pluginLeaf = (file: string): boolean => /^src\/plugins\/[^/]+\/.+/.test(file);
 
 // ---------------------------------------------------------------- graph
-
-// Only comments that start a line: a glob such as "src/**/*.ts" holds a block
-// comment opener and closer, and stripping it would hide code from the parser.
-const stripComments = (text: string): string =>
-  text.replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, "").replace(/^\s*\/\/.*$/gm, "");
 
 interface ParsedImports {
   specs: string[];
@@ -95,125 +93,121 @@ interface ParsedImports {
  */
 export const BUILD_OUTPUT_MARKER = "test-affected: computed import loads build output";
 
-const COMPUTED_IMPORT = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*\))/g;
-
-/** True when a computed import in the text is not covered by a marker on the line above it. */
-function hasUnmarkedComputedImport(raw: string): boolean {
-  const lines = raw.split("\n");
-  // Blank comment-only lines but keep the line count, then match over the whole
-  // text: `import` and `(` may sit on different lines.
-  const masked = lines.map((line) => (/^\s*(?:\/\/|\*|\/\*)/.test(line) ? "" : line)).join("\n");
-  const perLine = new Map<number, number>();
-  for (const match of masked.matchAll(COMPUTED_IMPORT)) {
-    const line = masked.slice(0, match.index).split("\n").length - 1;
-    perLine.set(line, (perLine.get(line) ?? 0) + 1);
+function isLoader(expression: ts.Expression): boolean {
+  if (ts.isIdentifier(expression)) return expression.text === "require";
+  if (ts.isPropertyAccessExpression(expression)) {
+    return expression.name.text === "require" ||
+      (expression.name.text === "resolve" &&
+        (ts.isMetaProperty(expression.expression) || expression.expression.getText() === "require"));
   }
-  for (const [line, count] of perLine) {
-    // A marker covers exactly one computed import, starting on the next line.
-    const marked = (lines[line - 1] ?? "").includes(BUILD_OUTPUT_MARKER);
-    if (!marked || count > 1) return true;
-  }
-  return false;
+  return expression.kind === ts.SyntaxKind.ImportKeyword;
 }
 
-/** Static, re-export, side-effect, dynamic-literal and require specifiers. */
-export function parseImports(raw: string): ParsedImports {
-  const text = stripComments(raw);
+/** Read module references from syntax, including type-only references. */
+export function parseImports(raw: string, file = "module.ts"): ParsedImports {
+  const source = ts.createSourceFile(file, raw, ts.ScriptTarget.Latest, true);
+  const lines = raw.split("\n");
+  const markedLines = new Set<number>();
   const specs: string[] = [];
-  const patterns = [
-    /\bfrom\s*["']([^"']+)["']/g,
-    /\bimport\s*["']([^"']+)["']/g,
-    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
-    /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
-  ];
-  for (const pattern of patterns) {
-    for (const match of text.matchAll(pattern)) if (match[1]) specs.push(match[1]);
-  }
-  return { specs, dynamic: hasUnmarkedComputedImport(raw) };
+  let dynamic = false;
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) specs.push(node.moduleSpecifier.text);
+    } else if (ts.isExternalModuleReference(node) && node.expression && ts.isStringLiteral(node.expression)) {
+      specs.push(node.expression.text);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      specs.push(node.argument.literal.text);
+    } else if (ts.isCallExpression(node) && isLoader(node.expression)) {
+      let target = node.arguments[0];
+      while (target && ts.isParenthesizedExpression(target)) target = target.expression;
+      if (target && ts.isStringLiteralLike(target)) {
+        specs.push(target.text);
+      } else {
+        const { line } = source.getLineAndCharacterOfPosition(node.expression.getStart(source));
+        if (lines[line - 1]?.trim() === `// ${BUILD_OUTPUT_MARKER}` && !markedLines.has(line)) markedLines.add(line);
+        else dynamic = true;
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return { specs, dynamic };
 }
 
 const FS_API =
   /\b(?:readFileSync|readFile|readdirSync|readdir|statSync|existsSync|Bun\.file|Bun\.Glob|scanSync|globSync|glob|readConfigFile|createProgram)\b/;
 const SRC_REF = /["'`/]src(?:["'`/]|$)/m;
 
-/** Starts a subprocess, which may load any source or build output: the graph cannot follow it. */
-const SPAWN_API = /\bBun\.spawn(?:Sync)?\b|child_process|\bBun\.\$|\$`/;
+// Even an aliased or destructured Bun API can read files or launch a process.
+const RUNTIME_API = /\bBun\b|\$`/;
+const GUARD_MODULE = /^(?:(?:node:)?(?:fs(?:\/promises)?|child_process|module)|bun|typescript|(?:fast-)?glob)$/;
 
 /**
  * Reads src as data, not as an import, or starts a subprocess: a repo-level
  * guard when it is a test (or a helper a test imports).
  */
-export const readsSrcTree = (text: string): boolean => {
+export const readsSrcTree = (text: string, specs = parseImports(text).specs): boolean => {
   // Comments are kept on purpose: over-detecting a guard is safe, missing one is not.
   return (
     (FS_API.test(text) && SRC_REF.test(text)) ||
-    (/readConfigFile\s*\(/.test(text) && /tsconfig/.test(text)) ||
-    SPAWN_API.test(text)
+    RUNTIME_API.test(text) ||
+    specs.some((spec) => GUARD_MODULE.test(spec))
   );
 };
-
-const isFile = (path: string): boolean => {
-  try {
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-};
-
-/** The repo-relative file a relative specifier names, or null. */
-function resolveSpec(root: string, from: string, spec: string): string | null {
-  const base = normalize(join(dirname(from), spec));
-  const swapped = base.replace(/\.m?js$/, "");
-  const candidates = [
-    base,
-    `${base}.ts`,
-    `${base}.tsx`,
-    `${base}.mjs`,
-    `${base}.js`,
-    `${swapped}.ts`,
-    join(base, "index.ts"),
-    join(base, "index.js"),
-  ];
-  for (const candidate of candidates) {
-    if (isFile(join(root, candidate))) return candidate;
-  }
-  return null;
-}
 
 export function buildGraph(root: string = ROOT, browsers: readonly string[] = typedMap.browsers): Graph {
   const imports = new Map<string, string[]>();
   const unresolved: string[] = [];
   const readsSrc = new Set<string>();
-  const walk = (dir: string): void => {
-    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
-      const rel = `${dir}/${entry.name}`;
-      if (entry.isDirectory()) {
-        walk(rel);
+  const entries = commandEntries(root).filter((entry) => !browsers.includes(entry));
+  const preloads = testPreloads(root);
+  const readModule = (file: string): void => {
+    if (imports.has(file)) return;
+    if (!existsSync(join(root, file))) {
+      unresolved.push(file);
+      return;
+    }
+    const targets: string[] = [];
+    imports.set(file, targets);
+    if (!SOURCE_EXT.test(file)) {
+      if (entries.includes(file)) unresolved.push(file);
+      return;
+    }
+
+    const text = readFileSync(join(root, file), "utf8");
+    const parsed = parseImports(text, file);
+    let broken = parsed.dynamic;
+    for (const spec of parsed.specs) {
+      let resolved: string;
+      try {
+        resolved = Bun.resolveSync(spec, join(root, dirname(file)));
+      } catch {
+        broken = true;
         continue;
       }
-      if (!SOURCE_EXT.test(entry.name)) continue;
-      const text = readFileSync(join(root, rel), "utf8");
-      const parsed = parseImports(text);
-      const targets: string[] = [];
-      // A computed import may load any module, a plugin included, so the graph
-      // cannot account for it: the full suite runs. Two exceptions only: a
-      // browser script listed in test:browser (every src change already runs
-      // them all; a helper that only looks like one is not exempt), and one
-      // import marked on the line above as loading build output.
-      let broken = parsed.dynamic && !browsers.includes(rel);
-      for (const spec of parsed.specs) {
-        if (!spec.startsWith(".")) continue;
-        const target = resolveSpec(root, rel, spec);
-        if (target) targets.push(target);
-        else broken = true;
+      if (!isAbsolute(resolved)) continue;
+      const target = relative(root, resolved);
+      if (target.startsWith("../") || target.startsWith("node_modules/")) continue;
+      if (target.startsWith("dist/")) readsSrc.add(file);
+      else targets.push(target);
+    }
+    if (broken) unresolved.push(file);
+    if (readsSrcTree(text, parsed.specs)) readsSrc.add(file);
+    for (const target of targets) readModule(target);
+  };
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const rel = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!entry.name.startsWith(".") && !["node_modules", "dist", "coverage"].includes(entry.name)) walk(rel);
+      } else if (isTest(rel) || (SOURCE_EXT.test(rel) && /^(?:src|test|scripts)\//.test(rel))) {
+        readModule(rel);
       }
-      imports.set(rel, uniq(targets));
-      if (broken) unresolved.push(rel);
-      if (!rel.startsWith("src/") && readsSrcTree(text)) readsSrc.add(rel);
     }
   };
-  for (const dir of ["src", "test", "scripts"]) walk(dir);
-  return { imports, unresolved: uniq(unresolved), readsSrc, entries: packageScriptEntries(root) };
+  walk("");
+  for (const file of [...entries, ...preloads, ...browsers]) readModule(file);
+  return { imports, unresolved: uniq(unresolved), readsSrc, entries, preloads };
 }
 
 /** reverse edges: file to the files that import it */
@@ -245,8 +239,8 @@ export function closureOf(changed: readonly string[], graph: Graph): Set<string>
 }
 
 /**
- * Tests that read src as a tree, found from the files themselves: the test
- * reads it, or imports (transitively, outside src) a helper that does.
+ * Tests that read files or invoke subprocesses, either directly or through
+ * a helper that they import.
  */
 export function guardTests(graph: Graph): string[] {
   if (graph.readsSrc.size === 0) return [];
@@ -254,37 +248,57 @@ export function guardTests(graph: Graph): string[] {
   return uniq([...guards].filter(isTest));
 }
 
-/** The scripts/ files that package.json scripts run, as repo-relative paths. */
-export function packageScriptEntries(root: string = ROOT): string[] {
-  let scripts: Record<string, string> = {};
-  try {
-    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts?: Record<string, string> };
-    scripts = pkg.scripts ?? {};
-  } catch {
-    return [];
-  }
-  const entries: string[] = [];
-  for (const command of Object.values(scripts)) {
-    for (const match of command.matchAll(/(?:^|[\s"'])(scripts\/[\w./-]+\.(?:ts|mjs|js))/g)) {
-      if (match[1]) entries.push(match[1]);
-    }
-  }
-  return uniq(entries);
+// Match literal file arguments, including quoted paths and option values.
+const COMMAND_WORD = /"([^"\n]*)"|'([^'\n]*)'|([^\s"';&|<>=]+)/g;
+const COMMAND_FILE = /^[\w ./-]+\.(?:[cm]?[jt]s|[jt]sx|sh|py)$/;
+
+function workflowCommands(workflow: unknown): string[] {
+  if (!workflow || typeof workflow !== "object") return [];
+  return Object.entries(workflow).flatMap(([key, value]) =>
+    key === "run" && typeof value === "string" ? [value] : workflowCommands(value)
+  );
 }
 
-/**
- * True when a test or a package.json entry point imports, directly or transitively, a file the graph cannot
- * account for. A file no test reaches cannot change a test's outcome; listed
- * browser scripts are exempt in buildGraph and run in full on any src change.
- */
+function commandEntries(root: string): string[] {
+  const packagePath = join(root, "package.json");
+  const pkg = existsSync(packagePath)
+    ? JSON.parse(readFileSync(packagePath, "utf8")) as { scripts?: Record<string, string> }
+    : {};
+  const commands = Object.values(pkg.scripts ?? {});
+  const workflows = join(root, ".github/workflows");
+  if (existsSync(workflows)) {
+    for (const file of readdirSync(workflows)) {
+      if (!/\.ya?ml$/.test(file)) continue;
+      const workflow = Bun.YAML.parse(readFileSync(join(workflows, file), "utf8"));
+      commands.push(...workflowCommands(workflow));
+    }
+  }
+  const files: string[] = [];
+  for (const command of commands) {
+    for (const [, doubleQuoted, singleQuoted, word] of command.matchAll(COMMAND_WORD)) {
+      const file = (doubleQuoted ?? singleQuoted ?? word) ?? "";
+      if (!COMMAND_FILE.test(file)) continue;
+      const rel = normalize(file);
+      if (!isAbsolute(rel) && !rel.startsWith("../")) files.push(rel);
+    }
+  }
+  return uniq(files);
+}
+
+function testPreloads(root: string): string[] {
+  const path = join(root, "bunfig.toml");
+  if (!existsSync(path)) return [];
+  const config = Bun.TOML.parse(readFileSync(path, "utf8")) as { preload?: string[]; test?: { preload?: string[] } };
+  return uniq([...(config.preload ?? []), ...(config.test?.preload ?? [])].map((file) => normalize(file)));
+}
+
+/** True when a test, preload or command reaches a file the graph cannot account for. */
 export function testsReachUnresolved(graph: Graph): boolean {
   if (graph.unresolved.length === 0) return false;
   const broken = new Set(graph.unresolved);
   const seen = new Set<string>();
   const queue: string[] = [...graph.imports.keys()].filter(isTest);
-  // CI and package.json entry points (bun run heap, size, docs:check, ...)
-  // run scripts that are not tests: they count as roots too.
-  for (const entry of graph.entries) if (graph.imports.has(entry)) queue.push(entry);
+  queue.push(...graph.entries, ...graph.preloads);
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
     if (seen.has(next)) continue;
     seen.add(next);
@@ -321,8 +335,7 @@ export function selectAffected(
       if (!pluginLeaf(file) || !isTypeScript(file)) return { kind: "full" };
       sourceChanged = true;
     }
-    // Not in the graph: a deleted or renamed file, or one the graph never saw
-    // (css, html, json, anything outside src, test and scripts).
+    // Not in the graph: a deleted, renamed or otherwise untracked file.
     if (!graph.imports.has(file)) return { kind: "full" };
     changed.push(file);
   }
@@ -331,8 +344,9 @@ export function selectAffected(
   if (testsReachUnresolved(graph)) return { kind: "full" };
 
   const affected = closureOf(changed, graph);
+  if (graph.preloads.some((file) => affected.has(file))) return { kind: "full" };
   const unit = new Set<string>([...affected].filter(isTest));
-  if (sourceChanged) for (const guard of guardTests(graph)) unit.add(guard);
+  for (const guard of guardTests(graph)) unit.add(guard);
 
   if (sourceChanged) browser.push(...spec.browsers);
   else for (const file of affected) if (spec.browsers.includes(file)) browser.push(file);
