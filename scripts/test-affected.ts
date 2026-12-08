@@ -41,8 +41,10 @@ export interface Graph {
   imports: Map<string, string[]>;
   /** files with an import that could not be resolved to a file */
   unresolved: string[];
-  /** files that read src through the filesystem, a glob or the compiler */
+  /** files that read src through the filesystem, a glob or the compiler, or start a subprocess */
   readsSrc: Set<string>;
+  /** scripts/ files that package.json scripts run (CI entry points) */
+  entries: string[];
 }
 
 export type Selection =
@@ -98,13 +100,17 @@ const COMPUTED_IMPORT = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*\))/g;
 /** True when a computed import in the text is not covered by a marker on the line above it. */
 function hasUnmarkedComputedImport(raw: string): boolean {
   const lines = raw.split("\n");
-  for (let index = 0; index < lines.length; index++) {
-    const line = lines[index] ?? "";
-    if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) continue;
-    const count = line.match(COMPUTED_IMPORT)?.length ?? 0;
-    if (count === 0) continue;
-    // A marker covers exactly one computed import, on the next line.
-    const marked = (lines[index - 1] ?? "").includes(BUILD_OUTPUT_MARKER);
+  // Blank comment-only lines but keep the line count, then match over the whole
+  // text: `import` and `(` may sit on different lines.
+  const masked = lines.map((line) => (/^\s*(?:\/\/|\*|\/\*)/.test(line) ? "" : line)).join("\n");
+  const perLine = new Map<number, number>();
+  for (const match of masked.matchAll(COMPUTED_IMPORT)) {
+    const line = masked.slice(0, match.index).split("\n").length - 1;
+    perLine.set(line, (perLine.get(line) ?? 0) + 1);
+  }
+  for (const [line, count] of perLine) {
+    // A marker covers exactly one computed import, starting on the next line.
+    const marked = (lines[line - 1] ?? "").includes(BUILD_OUTPUT_MARKER);
     if (!marked || count > 1) return true;
   }
   return false;
@@ -130,10 +136,20 @@ const FS_API =
   /\b(?:readFileSync|readFile|readdirSync|readdir|statSync|existsSync|Bun\.file|Bun\.Glob|scanSync|globSync|glob|readConfigFile|createProgram)\b/;
 const SRC_REF = /["'`/]src(?:["'`/]|$)/m;
 
-/** Reads src as data, not as an import: a repo-level guard when it is a test. */
+/** Starts a subprocess, which may load any source or build output: the graph cannot follow it. */
+const SPAWN_API = /\bBun\.spawn(?:Sync)?\b|child_process|\bBun\.\$|\$`/;
+
+/**
+ * Reads src as data, not as an import, or starts a subprocess: a repo-level
+ * guard when it is a test (or a helper a test imports).
+ */
 export const readsSrcTree = (text: string): boolean => {
   // Comments are kept on purpose: over-detecting a guard is safe, missing one is not.
-  return (FS_API.test(text) && SRC_REF.test(text)) || (/readConfigFile\s*\(/.test(text) && /tsconfig/.test(text));
+  return (
+    (FS_API.test(text) && SRC_REF.test(text)) ||
+    (/readConfigFile\s*\(/.test(text) && /tsconfig/.test(text)) ||
+    SPAWN_API.test(text)
+  );
 };
 
 const isFile = (path: string): boolean => {
@@ -197,7 +213,7 @@ export function buildGraph(root: string = ROOT, browsers: readonly string[] = ty
     }
   };
   for (const dir of ["src", "test", "scripts"]) walk(dir);
-  return { imports, unresolved: uniq(unresolved), readsSrc };
+  return { imports, unresolved: uniq(unresolved), readsSrc, entries: packageScriptEntries(root) };
 }
 
 /** reverse edges: file to the files that import it */
@@ -238,8 +254,26 @@ export function guardTests(graph: Graph): string[] {
   return uniq([...guards].filter(isTest));
 }
 
+/** The scripts/ files that package.json scripts run, as repo-relative paths. */
+export function packageScriptEntries(root: string = ROOT): string[] {
+  let scripts: Record<string, string> = {};
+  try {
+    const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { scripts?: Record<string, string> };
+    scripts = pkg.scripts ?? {};
+  } catch {
+    return [];
+  }
+  const entries: string[] = [];
+  for (const command of Object.values(scripts)) {
+    for (const match of command.matchAll(/(?:^|[\s"'])(scripts\/[\w./-]+\.(?:ts|mjs|js))/g)) {
+      if (match[1]) entries.push(match[1]);
+    }
+  }
+  return uniq(entries);
+}
+
 /**
- * True when a test imports, directly or transitively, a file the graph cannot
+ * True when a test or a package.json entry point imports, directly or transitively, a file the graph cannot
  * account for. A file no test reaches cannot change a test's outcome; listed
  * browser scripts are exempt in buildGraph and run in full on any src change.
  */
@@ -248,6 +282,9 @@ export function testsReachUnresolved(graph: Graph): boolean {
   const broken = new Set(graph.unresolved);
   const seen = new Set<string>();
   const queue: string[] = [...graph.imports.keys()].filter(isTest);
+  // CI and package.json entry points (bun run heap, size, docs:check, ...)
+  // run scripts that are not tests: they count as roots too.
+  for (const entry of graph.entries) if (graph.imports.has(entry)) queue.push(entry);
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
     if (seen.has(next)) continue;
     seen.add(next);

@@ -47,6 +47,7 @@ const graph = (extra: Partial<Graph> = {}): Graph => ({
   ]),
   unresolved: [],
   readsSrc: new Set<string>(["test/integration/guard.test.ts"]),
+  entries: [],
   ...extra,
 });
 
@@ -206,6 +207,41 @@ describe("a computed import in a script a test reaches", () => {
     );
     expect(graph.unresolved).toEqual(["scripts/load-browser.mjs"]);
     expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
+  });
+});
+
+describe("review probes at 57676e74", () => {
+  const plugin = { "src/plugins/p/plugin.ts": "export const p = 1;\n", "test/plugins/p/other.test.ts": "export {};\n" };
+
+  it("finds a computed import split across a line break", () => {
+    const split = ["await imp", "ort\n(moduleName);"].join("");
+    const graph = fixtureGraph({
+      ...plugin,
+      "scripts/helper.ts": `export const load = async (moduleName: string) => {\n  ${split}\n};\n`,
+      "test/plugins/p/helper.test.ts": 'import { load } from "@./../../../scripts/helper";\nvoid load;\n',
+    });
+    expect(graph.unresolved).toEqual(["scripts/helper.ts"]);
+    expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
+  });
+
+  it("counts a package.json entry point that reaches an unresolved file", () => {
+    const graph = fixtureGraph({
+      ...plugin,
+      "package.json": JSON.stringify({ scripts: { heap: "bun run scripts/heap.ts" } }),
+      "scripts/heap.ts": 'import "@./loader";\n',
+      "scripts/loader.ts": `export const load = async (moduleName: string) => {\n  ${computed}\n};\n`,
+    });
+    expect(graph.entries).toEqual(["scripts/heap.ts"]);
+    expect(testsReachUnresolved(graph)).toBe(true);
+    expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
+  });
+
+  it("makes a test that starts a subprocess a guard on any src change", () => {
+    const spawnTest = ["import { spawnSync } from \"node:child", "_process\";\nvoid spawnSync;\n"].join("");
+    const graph = fixtureGraph({ ...plugin, "scripts/noop.ts": "export {};\n", "test/scripts/heap.test.ts": spawnTest });
+    const result = selectAffected(["src/plugins/p/plugin.ts"], map, graph);
+    if (result.kind !== "selected") throw new Error(`expected a subset, got ${result.kind}`);
+    expect(result.unit).toContain("test/scripts/heap.test.ts");
   });
 });
 
