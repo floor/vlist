@@ -581,6 +581,36 @@ describe("cellAttributes — table-owned classes", () => {
     expect(cleared.classList.contains(`${prefix}-table-cell--pin-right`)).toBe(true);
     expect(cleared.className).not.toBe("");
   });
+
+  it("adds and later removes a callback class that extends the cell class name", () => {
+    let drop = false;
+    const prefix = "app";
+    const user = `${prefix}-table-cell--negative`;
+    const { list, root } = build({
+      classPrefix: prefix,
+      items: makeItems(2),
+      features: [
+        cellAttributes((item, column) => {
+          if (column.key !== "id" || item.id !== 1 || drop) return undefined;
+          return { class: user };
+        }),
+      ],
+    });
+
+    const cell = Array.from(
+      root.querySelector<HTMLElement>('[data-index="0"]')!.querySelectorAll<HTMLElement>('[role="gridcell"]'),
+    ).find((el) => el.textContent === "1")!;
+    expect(cell.classList.contains(user)).toBe(true);
+    expect(cell.classList.contains(`${prefix}-table-cell`)).toBe(true);
+
+    drop = true;
+    list.updateItem(1, { A: "changed" });
+    const cleared = Array.from(
+      root.querySelector<HTMLElement>('[data-index="0"]')!.querySelectorAll<HTMLElement>('[role="gridcell"]'),
+    ).find((el) => el.textContent === "1")!;
+    expect(cleared.classList.contains(user)).toBe(false);
+    expect(cleared.classList.contains(`${prefix}-table-cell`)).toBe(true);
+  });
 });
 
 describe("cellAttributes — column move, pin and resize", () => {
