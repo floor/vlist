@@ -72,10 +72,17 @@ jobs:
           const discussion = repoPath + '/issues/' + issue.number;
           const marker = '<!-- outside-intake:' + eventName + ':' + (isComment ? subject.id : issue.number) + ' -->';
           const guide = repository.toLowerCase() === 'floor/material' ? '.github/CONTRIBUTING.md' : 'CONTRIBUTING.md';
-          const message = 'Thanks for taking the time to share this. We’ll try to reproduce the reported behavior on the base branch and share our verdict here in our next update.\n\n'
+          const isPullDiscussion = isPull || Boolean(issue.pull_request);
+          const introduction = isPullDiscussion
+            ? 'Thanks for taking the time to share this. We’ll try to reproduce the reported behavior on the base branch and share our verdict here in our next update.'
+            : `Thanks for opening this. The ${teamName} team reads every new issue and will reply here: for a bug, once we have tried to reproduce it; for a request or a question, with our answer on how it fits.`;
+          const closing = isPullDiscussion
+            ? "This is an automatic acknowledgement; the " + teamName + " team's verdict follows."
+            : `This is an automatic acknowledgement; a reply from the ${teamName} team follows.`;
+          const message = introduction + '\n\n'
             + '[Contribution guide](https://github.com/' + repository + '/blob/HEAD/' + guide + ')\n\n'
             + marker + '\n\n'
-            + "This is an automatic acknowledgement; the " + teamName + " team's verdict follows.";
+            + closing;
 
           async function request(method, path, body) {
             const response = await fetch('https://api.github.com/' + path, {
