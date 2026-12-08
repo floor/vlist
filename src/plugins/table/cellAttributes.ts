@@ -69,7 +69,8 @@ type MemoCell<T extends VListItem> = HTMLElement & {
  * The callback runs when a cell is mounted for an item or its item, row
  * index or column key changes — not on selection, focus, reorder or resize.
  * Group-header rows and placeholder rows are never decorated. The reserved
- * names `role`, `aria-colindex`, `style` and `class` are ignored.
+ * names `role`, `aria-colindex`, `style` and `class` are ignored in any
+ * spelling: HTML attribute names compare case-insensitively.
  */
 export function cellAttributes<T extends VListItem = VListItem>(
   fn: (item: T, column: TableColumn<T>, rowIndex: number) => CellAttributes | void,
@@ -122,10 +123,11 @@ function wrapRenderer<T extends VListItem>(
       const attrs = record?.attrs;
       const names: string[] = [];
       if (attrs) {
-        for (const name in attrs) {
+        for (const raw in attrs) {
+          const name = raw.toLowerCase();
           if (RESERVED_ATTRS.has(name)) continue;
-          names.push(name);
-          const value = attrs[name];
+          if (!names.includes(name)) names.push(name);
+          const value = attrs[raw];
           if (value === null || value === undefined || value === false) {
             el.removeAttribute(name);
           } else {
