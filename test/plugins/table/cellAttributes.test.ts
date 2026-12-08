@@ -620,11 +620,13 @@ describe("cellAttributes — data() placeholders", () => {
       ],
     );
 
+    const page = (count: number, start: number): RowItem[] =>
+      Array.from({ length: count }, (_, i) => ({ id: start + i, A: `A${start + i - 1}` }));
     const tick = (ms = 80) => new Promise((resolve) => setTimeout(resolve, ms));
     try {
       await tick();
       expect(pending.length).toBeGreaterThan(0);
-      pending.shift()!.res({ items: makeItems(100, 1), total: 400, hasMore: true });
+      pending.shift()!.res({ items: page(100, 1), total: 400, hasMore: true });
       await tick();
 
       const viewport = container.querySelector<HTMLElement>(".vlist-viewport")!;
@@ -643,7 +645,7 @@ describe("cellAttributes — data() placeholders", () => {
       expect(calls.filter((id) => id.startsWith("__placeholder_"))).toEqual([]);
 
       for (const read of pending.splice(0)) {
-        read.res({ items: makeItems(read.limit, read.offset + 1), total: 400, hasMore: true });
+        read.res({ items: page(read.limit, read.offset + 1), total: 400, hasMore: true });
       }
       await tick(120);
       const loaded = Array.from(container.querySelectorAll<HTMLElement>('.vlist-table-row[role="row"]'))

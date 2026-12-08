@@ -25,7 +25,7 @@ const entry = `${root}/src/index.ts`;
 const ALL_PLUGINS = [
   "a11y", "selection", "data", "scrollbar", "sortable",
   "groups", "page", "snapshots", "transition",
-  "autosize", "grid", "table", "columnPin", "columnReorder", "rowAttributes", "masonry", "tree", "search",
+  "autosize", "grid", "table", "columnPin", "columnReorder", "rowAttributes", "cellAttributes", "masonry", "tree", "search",
 ] as const;
 
 type PluginName = (typeof ALL_PLUGINS)[number];
@@ -63,6 +63,7 @@ const PLUGIN_MARKERS: Record<PluginName, readonly string[]> = {
   columnPin:  ["column:pin", "--pin-left", "setColumnPin"],
   columnReorder: ["column:reorder", "--col-reordering", "moveColumn"],
   rowAttributes: ['"rowAttributes"'],
+  cellAttributes: ['"cellAttributes"'],
   groups:     ["--grouped", "getGroupLayout"],
   data:       ["load:start", "load:end"],
   masonry:    ["--masonry", "getMasonryLayout", "updateMasonry"],
@@ -96,6 +97,7 @@ export const SCENARIO_DEFS = [
   { name: "table + columnPin", imports: ["createVList", "table", "columnPin"] },
   { name: "table + columnReorder", imports: ["createVList", "table", "columnReorder"] },
   { name: "table + rowAttributes", imports: ["createVList", "table", "rowAttributes"] },
+  { name: "table + cellAttributes", imports: ["createVList", "table", "cellAttributes"] },
   { name: "masonry",           imports: ["createVList", "masonry"] },
   { name: "tree",              imports: ["createVList", "tree"] },
   { name: "search",            imports: ["createVList", "search"] },
@@ -219,6 +221,9 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // Measured 17674 gzipped on this branch. +1% is 17850.74, so the pin is the
   // smallest kb() value at or above it: kb(17.44) = 17858.
   "table + rowAttributes": kb(17.44),
+  // Measured 17755 gzipped on this branch. +1% is 17932.55, so the pin is the
+  // smallest kb() value at or above it: kb(17.52) = 17940.
+  "table + cellAttributes": kb(17.52),
   masonry: kb(15.08),
   tree: kb(15.94),
   // Measured 14614 B gzipped on this branch. The pin is that

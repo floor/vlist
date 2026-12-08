@@ -17,7 +17,7 @@ import {
 
 describe("size gate", () => {
   it("budgets every measured scenario", () => {
-    expect(SCENARIO_DEFS.length).toBe(31);
+    expect(SCENARIO_DEFS.length).toBe(32);
     for (const scenario of SCENARIO_DEFS) {
       expect(BUDGET_BYTES[scenario.name]).toBeGreaterThan(0);
     }
@@ -57,6 +57,7 @@ describe("size gate", () => {
       "table + columnPin": kb(18.7),
       "table + columnReorder": kb(19.03),
       "table + rowAttributes": kb(17.44),
+      "table + cellAttributes": kb(17.52),
       masonry: kb(15.08),
       tree: kb(15.94),
       search: kb(14.282),
