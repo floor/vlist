@@ -37,9 +37,13 @@ jobs:
           const isPull = eventName === 'pull_request_target';
           const issue = isPull ? event.pull_request : event.issue;
           const subject = isComment ? event.comment : issue;
+          const actionLogin = 'github-actions[bot]';
+          const publisherLogins = new Set(['floor', actionLogin]);
+          const login = typeof subject?.user?.login === 'string' ? subject.user.login.toLowerCase() : '';
           const outside = subject?.user?.type === 'User'
-            && typeof subject.user.login === 'string'
-            && !subject.user.login.toLowerCase().endsWith('[bot]')
+            && login !== ''
+            && !publisherLogins.has(login)
+            && !login.endsWith('[bot]')
             && typeof subject.author_association === 'string'
             && !['OWNER', 'MEMBER', 'COLLABORATOR'].includes(subject.author_association);
           if (!outside || event.repository?.private !== false) process.exit(0);
@@ -57,7 +61,8 @@ jobs:
           const guide = repository.toLowerCase() === 'floor/material' ? '.github/CONTRIBUTING.md' : 'CONTRIBUTING.md';
           const message = 'Thanks for taking the time to share this. We’ll try to reproduce the reported behavior on the base branch and share our verdict here in our next update.\n\n'
             + '[Contribution guide](https://github.com/' + repository + '/blob/HEAD/' + guide + ')\n\n'
-            + marker;
+            + marker + '\n\n'
+            + 'This is an automatic acknowledgement; a person-reviewed verdict follows.';
 
           async function request(method, path, body) {
             const response = await fetch('https://api.github.com/' + path, {
@@ -83,7 +88,7 @@ jobs:
               const response = await request('GET', discussion + '/comments?per_page=100&page=' + page);
               const comments = await response.json();
               if (comments.some((comment) => comment.user?.type === 'Bot'
-                && comment.user.login === 'github-actions[bot]'
+                && comment.user.login === actionLogin
                 && typeof comment.body === 'string'
                 && comment.body.split('\n').includes(marker))) return true;
               if (!/\brel="next"/.test(response.headers.get('link') ?? '')) return false;
@@ -93,7 +98,10 @@ jobs:
 
           const readIssue = async () => (await request('GET', discussion)).json();
           const queuedIssue = isComment ? await readIssue() : null;
-          if (queuedIssue && !labelNames(queuedIssue).has(newLabel)) process.exit(0);
+          if (queuedIssue) {
+            const queuedLabels = labelNames(queuedIssue);
+            if (!queuedLabels.has(newLabel) || queuedLabels.has(acknowledged)) process.exit(0);
+          }
           const posted = await alreadyPosted();
           const liveIssue = queuedIssue ?? await readIssue();
           const labelsNow = labelNames(liveIssue);
@@ -101,13 +109,13 @@ jobs:
             || ['triage:reproducing', 'confirmed', 'not-reproduced', 'needs-info', 'by-design']
               .some((name) => labelsNow.has(name));
           if (posted && (labelsNow.has(acknowledged) || (!isComment && progressed))) process.exit(0);
+          const requiredLabels = [newLabel, acknowledged];
+          await Promise.all(requiredLabels.map((name) => request('GET', repoPath + '/labels/' + encodeURIComponent(name))));
           if (!posted) await request('POST', discussion + '/comments', { body: message });
 
           // A comment can only acknowledge work already in the queue. It must
           // not restore a new label if triage removed it while the job ran.
-          if (isComment && labelsNow.has(acknowledged)) process.exit(0);
-          const labels = isComment ? [acknowledged] : [newLabel, acknowledged];
-          await Promise.all(labels.map((name) => request('GET', repoPath + '/labels/' + encodeURIComponent(name))));
+          const labels = isComment ? [acknowledged] : requiredLabels;
           const applied = await (await request('POST', discussion + '/labels', { labels })).json();
           if (!labels.every((name) => applied.some((label) => label.name === name))) {
             throw new Error('GitHub did not apply all intake labels');
