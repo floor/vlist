@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { formatSelection, pathsFromDiffStatus, selectAffected, type TestMap } from "../../scripts/test-affected";
+import { formatSelection, guardTests, pathsFromDiffStatus, selectAffected, type TestMap } from "../../scripts/test-affected";
 
 const map: TestMap = {
   fullPrefixes: ["src/core/", ".github/", "test/helpers/"],
@@ -29,12 +29,11 @@ describe("selectAffected", () => {
   });
 
   it("keeps the plugin tests when a doc changes beside the plugin", () => {
-    expect(selectAffected(["README.md", "src/plugins/search/plugin.ts"], map)).toEqual({
+    expect(selectAffected(["README.md", "src/plugins/search/plugin.ts"], map, [])).toEqual({
       kind: "selected",
       unit: [
         "test/integration/search-navigate-selection.test.ts",
         "test/plugins/search/plugin.test.ts",
-        "test/scripts/shipped-exports.test.ts",
       ],
       browser: ["scripts/autosize-identity-browser.mjs"],
       gates: ["size"],
@@ -42,11 +41,11 @@ describe("selectAffected", () => {
   });
 
   it("uses the longest matching area", () => {
-    expect(selectAffected(["src/plugins/search/match.ts"], map).kind).toBe("selected");
-    const selected = selectAffected(["src/plugins/search/match.ts"], map);
+    expect(selectAffected(["src/plugins/search/match.ts"], map, []).kind).toBe("selected");
+    const selected = selectAffected(["src/plugins/search/match.ts"], map, []);
     expect(selected).toEqual({
       kind: "selected",
-      unit: ["test/plugins/search/plugin.test.ts", "test/scripts/shipped-exports.test.ts"],
+      unit: ["test/plugins/search/plugin.test.ts"],
       browser: [],
       gates: ["size"],
     });
@@ -93,7 +92,20 @@ describe("selectAffected", () => {
     expect(selectAffected(["src/does-not-exist.ts"])).toEqual({ kind: "full" });
   });
 
-  it("includes the shipped-exports check for framework and package entries", () => {
+  it("discovers the checks that read src as a tree", () => {
+    const guards = guardTests();
+    expect(guards).toContain("test/integration/adapter-boundary.test.ts");
+    expect(guards).toContain("test/scripts/shipped-exports.test.ts");
+  });
+
+  it("runs those checks for a plugin barrel", () => {
+    const selected = selectAffected(["src/plugins/search/index.ts"]);
+    expect(selected.kind).toBe("selected");
+    if (selected.kind !== "selected") return;
+    for (const guard of guardTests()) expect(selected.unit).toContain(guard);
+  });
+
+  it("runs the full suite for source that is not a plugin folder", () => {
     for (const file of [
       "src/react.ts",
       "src/vue.ts",
@@ -102,19 +114,13 @@ describe("selectAffected", () => {
       "src/native.ts",
       "src/synthetic.ts",
       "src/config.ts",
+      "src/utils/padding.ts",
     ]) {
-      const selected = selectAffected([file]);
-      expect(selected.kind).toBe("selected");
-      if (selected.kind !== "selected") continue;
-      expect(selected.unit).toContain("test/scripts/shipped-exports.test.ts");
+      expect(selectAffected([file])).toEqual({ kind: "full" });
     }
-  });
-
-  it("includes the shipped-exports check for a plugin barrel", () => {
-    const selected = selectAffected(["src/plugins/search/index.ts"]);
-    expect(selected.kind).toBe("selected");
-    if (selected.kind !== "selected") return;
-    expect(selected.unit).toContain("test/scripts/shipped-exports.test.ts");
+    const plan = formatSelection(selectAffected(["src/utils/padding.ts"]));
+    expect(plan).toContain("scripts/scroll-mode-browser.mjs");
+    expect(plan).toContain("scripts/table-header-browser.mjs");
   });
 
   it("runs the full suite for the shared emitter and lists every browser script", () => {
@@ -139,9 +145,6 @@ describe("selectAffected", () => {
       "src/plugins/search/plugin.ts",
     ]);
     const renamed = selectAffected(["src/config.ts", "config-notes.md"]);
-    expect(renamed.kind).toBe("selected");
-    if (renamed.kind !== "selected") return;
-    expect(renamed.unit).toContain("test/config/resolve.test.ts");
-    expect(renamed.unit).toContain("test/scripts/shipped-exports.test.ts");
+    expect(renamed).toEqual({ kind: "full" });
   });
 });

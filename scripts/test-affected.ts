@@ -4,16 +4,19 @@
  *   bun run test:affected [base]     # default base origin/main
  *   bun run test:affected --list
  *
- * The map is scripts/test-map.json. Shared code (core, rendering, events,
- * types, constants, styles, the package entry, the lockfile, CI) runs the
- * full unit suite. A source file the map does not name does too. Every other
- * change under src/ also runs the shipped-exports check: a barrel can drop a
- * public name and still pass the tests named for that folder. A docs-only
- * change typechecks and does not run tests. Browser scripts and the size and
- * heap gates are printed; this command runs unit tests only. CI is unchanged.
+ * The map is scripts/test-map.json. Only a leaf plugin folder
+ * (src/plugins/<name>/) keeps a subset. Everything else under src/ — core,
+ * rendering, utils, events, frameworks, types, the package entry, styles —
+ * runs the full unit suite, and so does a source file the map does not name.
+ * A plugin subset also runs every test that reads src as a tree (found by
+ * scanning test/, not by a hand-kept list). A docs-only change typechecks.
+ * Browser scripts and the size and heap gates are printed; this command runs
+ * unit tests only. CI is unchanged.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import map from "./test-map.json";
 
 export interface Area {
@@ -60,11 +63,85 @@ const areaFor = (file: string, spec: TestMap): Area | null => {
 
 const uniq = (paths: string[]): string[] => [...new Set(paths)].sort();
 
-/** A public re-export can change the package surface without failing a plugin test. */
-const SHIPPED_EXPORTS = "test/scripts/shipped-exports.test.ts";
+const ROOT = join(import.meta.dir, "..");
+
+/** src/plugins/<name>/file — the only source that keeps a subset. */
+const pluginLeaf = (file: string): boolean => /^src\/plugins\/[^/]+\/.+/.test(file);
+
+const stringLiterals = (text: string): string[] =>
+  [...text.matchAll(/["'`]([^"'`\n]+)["'`]/g)].map((match) => match[1] ?? "");
+
+/** A directory under src, not one imported file and not the prefix check `"src/"`. */
+const pointsAtSrcDir = (literal: string): boolean => {
+  if (literal === "src" || literal === "src/" || literal === "/src" || literal === "/src/") return false;
+  return /(?:^|\/)src(?:\/|$)/.test(literal) && !/\.(?:ts|tsx|js|mjs|css|json)$/.test(literal);
+};
+
+/** The file walks src, or loads the package program that covers src. */
+const scansSrcTree = (text: string): boolean => {
+  const walks = /\breaddir(?:Sync)?\s*\(/.test(text)
+    || /scanSync\s*\(/.test(text)
+    || /new\s+Bun\.Glob\s*\(/.test(text);
+  if (walks && stringLiterals(text).some(pointsAtSrcDir)) return true;
+  return /readConfigFile\s*\(/.test(text) && /tsconfig/.test(text);
+};
+
+const localImports = (text: string): string[] =>
+  [...text.matchAll(/from\s+["'](\.[^"']+)["']/g)].map((match) => match[1] ?? "");
+
+const readIfExists = (path: string): string | null => {
+  try {
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Tests that read src as a tree. A plugin's own tests never see that, so a
+ * subset still runs them. The list is whatever test/ does, not a remembered set.
+ */
+let cachedGuards: { root: string; tests: string[] } | null = null;
+
+export function guardTests(root = ROOT): string[] {
+  if (cachedGuards?.root === root) return cachedGuards.tests;
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs);
+        continue;
+      }
+      if (!entry.name.endsWith(".test.ts")) continue;
+      const text = readFileSync(abs, "utf8");
+      if (scansSrcTree(text)) {
+        found.push(relative(root, abs));
+        continue;
+      }
+      for (const spec of localImports(text)) {
+        if (spec.includes("/src/") || spec.endsWith("/src")) continue;
+        const base = join(dir, spec);
+        const body = readIfExists(base) ?? readIfExists(`${base}.ts`) ?? readIfExists(join(base, "index.ts"));
+        if (body && scansSrcTree(body)) {
+          found.push(relative(root, abs));
+          break;
+        }
+      }
+    }
+  };
+  walk(join(root, "test"));
+  const tests = uniq(found);
+  cachedGuards = { root, tests };
+  return tests;
+}
 
 /** What to run for these paths. `files` is a repo-relative list, already split. */
-export function selectAffected(files: readonly string[], spec: TestMap = typedMap): Selection {
+export function selectAffected(
+  files: readonly string[],
+  spec: TestMap = typedMap,
+  guards: readonly string[] = guardTests(),
+): Selection {
   if (files.length === 0) return { kind: "selected", unit: [], browser: [], gates: [] };
 
   const unit: string[] = [];
@@ -79,7 +156,7 @@ export function selectAffected(files: readonly string[], spec: TestMap = typedMa
     if (!source && isDoc(file, spec)) continue;
     docsOnly = false;
 
-    if (isFullPath(file, spec)) return { kind: "full" };
+    if (isFullPath(file, spec) || (source && !pluginLeaf(file))) return { kind: "full" };
 
     const area = areaFor(file, spec);
     if (area) {
@@ -104,7 +181,7 @@ export function selectAffected(files: readonly string[], spec: TestMap = typedMa
   }
 
   if (docsOnly) return { kind: "typecheck" };
-  if (files.some((file) => file.startsWith("src/"))) unit.push(SHIPPED_EXPORTS);
+  if (files.some((file) => file.startsWith("src/"))) unit.push(...guards);
   return { kind: "selected", unit: uniq(unit), browser: uniq(browser), gates: uniq(gates) };
 }
 
