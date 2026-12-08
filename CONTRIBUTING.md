@@ -426,7 +426,7 @@ Every pull request, from any author, lands on the same evidence as an issue fix.
 
 ### Issue Triage
 
-A report is where a fix starts, not its proof. Before any work begins, a maintainer reproduces the problem on the current base branch, with their own failing test or a browser measurement. The maintainer then writes the verdict on the issue: **confirmed**, **not reproduced**, or **not a defect**.
+A report is where a fix starts, not its proof. Before any work begins, a maintainer tries to reproduce the problem on the current base branch with their own failing test or their own browser measurement. The maintainer then writes the verdict on the issue, with that evidence: **confirmed**, **not reproduced**, or **not a defect**. Every report gets a verdict, including one that does not reproduce.
 
 ## License
 
