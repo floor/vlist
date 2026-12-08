@@ -50,7 +50,8 @@
       "prefix": "src/config.ts",
       "unit": [
         "test/config/resolve.test.ts",
-        "test/core/scroll-entries.test.ts"
+        "test/core/scroll-entries.test.ts",
+        "test/scripts/shipped-exports.test.ts"
       ],
       "browser": [],
       "gates": [
@@ -201,7 +202,9 @@
         "test/utils/rebuild.test.ts",
         "test/utils/stats-entries.test.ts"
       ],
-      "browser": [],
+      "browser": [
+        "scripts/scroll-mode-browser.mjs"
+      ],
       "gates": [
         "heap",
         "size"
@@ -348,7 +351,9 @@
         "test/utils/rebuild.test.ts",
         "test/utils/stats-entries.test.ts"
       ],
-      "browser": [],
+      "browser": [
+        "scripts/scroll-mode-browser.mjs"
+      ],
       "gates": [
         "heap",
         "size"
@@ -379,6 +384,7 @@
         "test/integration/native-adapter.test.ts",
         "test/integration/page-synthetic.test.ts",
         "test/plugins/table/extended.test.ts",
+        "test/scripts/shipped-exports.test.ts",
         "test/utils/rebuild.test.ts"
       ],
       "browser": [
@@ -2501,7 +2507,8 @@
     {
       "prefix": "src/react.ts",
       "unit": [
-        "test/frameworks/react.test.ts"
+        "test/frameworks/react.test.ts",
+        "test/scripts/shipped-exports.test.ts"
       ],
       "browser": [],
       "gates": [
@@ -2511,7 +2518,8 @@
     {
       "prefix": "src/solid.ts",
       "unit": [
-        "test/frameworks/solid.test.ts"
+        "test/frameworks/solid.test.ts",
+        "test/scripts/shipped-exports.test.ts"
       ],
       "browser": [],
       "gates": [
@@ -2521,7 +2529,8 @@
     {
       "prefix": "src/svelte.ts",
       "unit": [
-        "test/frameworks/svelte.test.ts"
+        "test/frameworks/svelte.test.ts",
+        "test/scripts/shipped-exports.test.ts"
       ],
       "browser": [],
       "gates": [
@@ -2552,6 +2561,7 @@
         "test/plugins/carousel/three-laps.test.ts",
         "test/plugins/scrollbar/accessibility.test.ts",
         "test/plugins/sortable/synthetic.test.ts",
+        "test/scripts/shipped-exports.test.ts",
         "test/utils/stats-entries.test.ts"
       ],
       "browser": [
@@ -3053,7 +3063,8 @@
     {
       "prefix": "src/vue.ts",
       "unit": [
-        "test/frameworks/vue.test.ts"
+        "test/frameworks/vue.test.ts",
+        "test/scripts/shipped-exports.test.ts"
       ],
       "browser": [],
       "gates": [

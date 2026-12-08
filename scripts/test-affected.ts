@@ -61,14 +61,19 @@ const uniq = (paths: string[]): string[] => [...new Set(paths)].sort();
 /** What to run for these paths. `files` is a repo-relative list, already split. */
 export function selectAffected(files: readonly string[], spec: TestMap = typedMap): Selection {
   if (files.length === 0) return { kind: "selected", unit: [], browser: [], gates: [] };
-  if (files.every((file) => isDoc(file, spec))) return { kind: "typecheck" };
 
   const unit: string[] = [];
   const browser: string[] = [];
   const gates: string[] = [];
+  let docsOnly = true;
 
   for (const file of files) {
-    if (isDoc(file, spec)) continue;
+    // A path under src/ is source even when it ends in .md. Doc suffixes apply
+    // only outside src/, so an unmapped src/*.md cannot skip the suite.
+    const source = file.startsWith("src/");
+    if (!source && isDoc(file, spec)) continue;
+    docsOnly = false;
+
     if (isFullPath(file, spec)) return { kind: "full" };
 
     const area = areaFor(file, spec);
@@ -79,12 +84,12 @@ export function selectAffected(files: readonly string[], spec: TestMap = typedMa
       continue;
     }
 
-    if (spec.browsers.includes(file)) {
+    if (!source && spec.browsers.includes(file)) {
       browser.push(file);
       continue;
     }
 
-    if (file.startsWith("test/") && file.endsWith(".test.ts")) {
+    if (!source && file.startsWith("test/") && file.endsWith(".test.ts")) {
       unit.push(file);
       continue;
     }
@@ -93,7 +98,29 @@ export function selectAffected(files: readonly string[], spec: TestMap = typedMa
     return { kind: "full" };
   }
 
+  if (docsOnly) return { kind: "typecheck" };
   return { kind: "selected", unit: uniq(unit), browser: uniq(browser), gates: uniq(gates) };
+}
+
+/**
+ * Paths from `git diff --name-status`. A rename or copy contributes both
+ * sides, so deleting or renaming a file under src/ still counts the old path.
+ */
+export function pathsFromDiffStatus(status: string): string[] {
+  const paths: string[] = [];
+  for (const line of status.split("\n")) {
+    if (line.length === 0) continue;
+    const parts = line.split("\t");
+    const kind = parts[0] ?? "";
+    if (kind.startsWith("R") || kind.startsWith("C")) {
+      if (parts[1]) paths.push(parts[1]);
+      if (parts[2]) paths.push(parts[2]);
+      continue;
+    }
+    const path = parts.length > 1 ? parts[1] : parts[0];
+    if (path) paths.push(path);
+  }
+  return paths;
 }
 
 export function formatSelection(selection: Selection, spec: TestMap = typedMap): string {
@@ -115,15 +142,14 @@ export function formatSelection(selection: Selection, spec: TestMap = typedMap):
 }
 
 function changedFiles(base: string): string[] {
-  const listed = (args: string[]): string[] =>
-    execFileSync("git", args, { encoding: "utf8" })
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-  const committed = listed(["diff", "--name-only", `${base}...HEAD`]);
-  const unstaged = listed(["diff", "--name-only"]);
-  const staged = listed(["diff", "--name-only", "--cached"]);
-  const untracked = listed(["ls-files", "--others", "--exclude-standard"]);
+  const text = (args: string[]): string => execFileSync("git", args, { encoding: "utf8" });
+  const committed = pathsFromDiffStatus(text(["diff", "--name-status", `${base}...HEAD`]));
+  const unstaged = pathsFromDiffStatus(text(["diff", "--name-status"]));
+  const staged = pathsFromDiffStatus(text(["diff", "--name-status", "--cached"]));
+  const untracked = text(["ls-files", "--others", "--exclude-standard"])
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
   return uniq([...committed, ...unstaged, ...staged, ...untracked]);
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { selectAffected, type TestMap } from "../../scripts/test-affected";
+import { pathsFromDiffStatus, selectAffected, type TestMap } from "../../scripts/test-affected";
 
 const map: TestMap = {
   fullPrefixes: ["src/core/", ".github/", "test/helpers/"],
@@ -90,5 +90,46 @@ describe("selectAffected", () => {
     expect(selected.browser).toContain("scripts/autosize-identity-browser.mjs");
     expect(selected.gates).toEqual(["size"]);
     expect(selectAffected(["src/does-not-exist.ts"])).toEqual({ kind: "full" });
+  });
+
+  it("includes the shipped-exports check for framework and package entries", () => {
+    for (const file of [
+      "src/react.ts",
+      "src/vue.ts",
+      "src/svelte.ts",
+      "src/solid.ts",
+      "src/native.ts",
+      "src/synthetic.ts",
+      "src/config.ts",
+    ]) {
+      const selected = selectAffected([file]);
+      expect(selected.kind).toBe("selected");
+      if (selected.kind !== "selected") continue;
+      expect(selected.unit).toContain("test/scripts/shipped-exports.test.ts");
+    }
+  });
+
+  it("selects the scroll-mode browser script for the shared emitter", () => {
+    const selected = selectAffected(["src/events/emitter.ts"]);
+    expect(selected.kind).toBe("selected");
+    if (selected.kind !== "selected") return;
+    expect(selected.browser).toContain("scripts/scroll-mode-browser.mjs");
+  });
+
+  it("runs the full suite for an unmapped source markdown file", () => {
+    expect(selectAffected(["src/future.md"])).toEqual({ kind: "full" });
+  });
+
+  it("keeps the old path when source is renamed to markdown", () => {
+    const status = "R100\tsrc/config.ts\tconfig-notes.md\nD\tsrc/plugins/search/plugin.ts\n";
+    expect(pathsFromDiffStatus(status)).toEqual([
+      "src/config.ts",
+      "config-notes.md",
+      "src/plugins/search/plugin.ts",
+    ]);
+    const renamed = selectAffected(["src/config.ts", "config-notes.md"]);
+    expect(renamed.kind).toBe("selected");
+    if (renamed.kind !== "selected") return;
+    expect(renamed.unit).toContain("test/config/resolve.test.ts");
   });
 });
