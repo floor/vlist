@@ -10,10 +10,9 @@
  * a column reorder moves the cell element with its column. This module
  * remembers what it wrote on the element and diffs it when the item, the
  * row index or the column key changes, and re-adds its own class names on
- * every frame. A class equal to the cell's own class, or starting with
- * that class plus `--`, belongs to the table and is neither added nor
- * recorded. Nothing global to reset:
- * a released element carries its own memo, and the pool drops the cell with
+ * every frame. After this feature's classes are removed, a class still on
+ * the cell belongs to the table and is neither added nor recorded. A
+ * released element carries its own memo, and the pool drops the cell with
  * the row.
  *
  * Mounted only through `table({ features: [cellAttributes()] })`. Not
@@ -37,16 +36,6 @@ const CELL_ROLE = "gridcell";
 /** Split a `class` string, dropping empty names (`classList.add` rejects ""). */
 const classNames = (value: string | undefined): string[] =>
   value ? value.split(/\s+/).filter(Boolean) : [];
-
-/**
- * True when `name` is the cell's own class or one the table adds onto it
- * (`${prefix}-table-cell--…`). Recording either would strip the table's
- * class when a later record drops the string.
- */
-const isOwnedCellClass = (prefix: string, name: string): boolean => {
-  const cell = `${prefix}-table-cell`;
-  return name === cell || name.startsWith(`${cell}--`);
-};
 
 /** A row whose item has not loaded yet: `data()` paints it with a generated id. */
 const isPlaceholder = (item: VListItem): boolean =>
@@ -105,9 +94,16 @@ export function cellAttributes<T extends VListItem = VListItem>(
         const getLayout = ctx.hooks.get("_getTableLayout") as
           | (() => TableLayout<T>)
           | undefined;
-        const prefix = ctx.config.classPrefix;
+        // Pin writes its classes on commit, after this render. One sync on a
+        // record change puts them on the cell before ownership is decided.
+        const syncPins = (): void => {
+          const getPin = ctx.hooks.get("_getColumnPinState") as
+            | (() => { syncAllPins?: () => void })
+            | undefined;
+          getPin?.()?.syncAllPins?.();
+        };
         replaceRenderer?.((base) =>
-          base && getLayout ? wrapRenderer(base, fn, getLayout, prefix) : base,
+          base && getLayout ? wrapRenderer(base, fn, getLayout, syncPins) : base,
         );
       };
     },
@@ -118,8 +114,9 @@ function wrapRenderer<T extends VListItem>(
   base: TableRendererInstance<T>,
   fn: (item: T, column: TableColumn<T>, rowIndex: number) => CellAttributes | void,
   getLayout: () => TableLayout<T>,
-  classPrefix: string,
+  syncPins: () => void,
 ): TableRendererInstance<T> {
+  let pinsSynced = false;
   const strip = (el: MemoCell<T>): void => {
     const memo = el.__vlistCellAttrs;
     if (!memo) return;
@@ -159,12 +156,24 @@ function wrapRenderer<T extends VListItem>(
         }
         if (memo.classes.length > 0) el.classList.remove(...memo.classes);
       }
+      if (!pinsSynced) {
+        pinsSynced = true;
+        syncPins();
+      }
+      // What remains after this feature's classes are gone belongs to the table.
+      const wanted = classNames(record?.class);
+      const classes: string[] = [];
+      for (let c = 0; c < wanted.length; c++) {
+        const name = wanted[c]!;
+        if (el.classList.contains(name) || classes.includes(name)) continue;
+        classes.push(name);
+      }
       memo = {
         item,
         index,
         columnKey: column.key,
         names,
-        classes: classNames(record?.class).filter((name) => !isOwnedCellClass(classPrefix, name)),
+        classes,
       };
       el.__vlistCellAttrs = memo;
     }
@@ -178,6 +187,7 @@ function wrapRenderer<T extends VListItem>(
     focusedIndex: number,
     origin?: number,
   ): void => {
+    pinsSynced = false;
     base.render(items, range, selectedIds, focusedIndex, origin);
     const columns = getLayout().columns;
     for (let i = range.start; i <= range.end; i++) {

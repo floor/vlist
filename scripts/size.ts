@@ -221,8 +221,8 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // Measured 17674 gzipped on this branch. +1% is 17850.74, so the pin is the
   // smallest kb() value at or above it: kb(17.44) = 17858.
   "table + rowAttributes": kb(17.44),
-  // Measured 17812 gzipped after the owned-class check stopped naming
-  // suffixes. The pin stays kb(17.52) = 17940, which still covers it.
+  // Measured 17848 gzipped once ownership is read off the cell. The pin
+  // stays kb(17.52) = 17940, which still covers it.
   "table + cellAttributes": kb(17.52),
   masonry: kb(15.08),
   tree: kb(15.94),
