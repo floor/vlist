@@ -1,0 +1,94 @@
+import { describe, expect, it } from "bun:test";
+import { selectAffected, type TestMap } from "../../scripts/test-affected";
+
+const map: TestMap = {
+  fullPrefixes: ["src/core/", ".github/", "test/helpers/"],
+  fullFiles: ["src/types.ts", "package.json", "bun.lock", "build.ts", "test/preload.ts"],
+  docPrefixes: ["docs/"],
+  docSuffixes: [".md"],
+  browsers: ["scripts/synthetic-browser.mjs", "scripts/autosize-identity-browser.mjs"],
+  areas: [
+    {
+      prefix: "src/plugins/search/plugin.ts",
+      unit: ["test/plugins/search/plugin.test.ts", "test/integration/search-navigate-selection.test.ts"],
+      browser: ["scripts/autosize-identity-browser.mjs"],
+      gates: ["size"],
+    },
+    {
+      prefix: "src/plugins/search/",
+      unit: ["test/plugins/search/plugin.test.ts"],
+      browser: [],
+      gates: ["size"],
+    },
+  ],
+};
+
+describe("selectAffected", () => {
+  it("typechecks a docs-only change", () => {
+    expect(selectAffected(["README.md", "docs/guide.md"], map)).toEqual({ kind: "typecheck" });
+  });
+
+  it("keeps the plugin tests when a doc changes beside the plugin", () => {
+    expect(selectAffected(["README.md", "src/plugins/search/plugin.ts"], map)).toEqual({
+      kind: "selected",
+      unit: [
+        "test/integration/search-navigate-selection.test.ts",
+        "test/plugins/search/plugin.test.ts",
+      ],
+      browser: ["scripts/autosize-identity-browser.mjs"],
+      gates: ["size"],
+    });
+  });
+
+  it("uses the longest matching area", () => {
+    expect(selectAffected(["src/plugins/search/match.ts"], map).kind).toBe("selected");
+    const selected = selectAffected(["src/plugins/search/match.ts"], map);
+    expect(selected).toEqual({
+      kind: "selected",
+      unit: ["test/plugins/search/plugin.test.ts"],
+      browser: [],
+      gates: ["size"],
+    });
+  });
+
+  it("runs the full suite for shared code", () => {
+    expect(selectAffected(["src/core/pipeline.ts"], map)).toEqual({ kind: "full" });
+    expect(selectAffected(["src/types.ts", "src/plugins/search/plugin.ts"], map)).toEqual({ kind: "full" });
+    expect(selectAffected(["package.json"], map)).toEqual({ kind: "full" });
+    expect(selectAffected([".github/workflows/ci.yml"], map)).toEqual({ kind: "full" });
+    expect(selectAffected(["test/helpers/factory.ts"], map)).toEqual({ kind: "full" });
+  });
+
+  it("runs the full suite for an unmapped source file", () => {
+    expect(selectAffected(["src/not-in-the-map.ts"], map)).toEqual({ kind: "full" });
+  });
+
+  it("runs a changed test and prints a changed browser script", () => {
+    expect(selectAffected(["test/plugins/grid/plugin.test.ts"], map)).toEqual({
+      kind: "selected",
+      unit: ["test/plugins/grid/plugin.test.ts"],
+      browser: [],
+      gates: [],
+    });
+    expect(selectAffected(["scripts/synthetic-browser.mjs"], map)).toEqual({
+      kind: "selected",
+      unit: [],
+      browser: ["scripts/synthetic-browser.mjs"],
+      gates: [],
+    });
+  });
+
+  it("runs nothing for an empty change", () => {
+    expect(selectAffected([], map)).toEqual({ kind: "selected", unit: [], browser: [], gates: [] });
+  });
+
+  it("uses the shipped map for the search plugin and for an unmapped file", () => {
+    const selected = selectAffected(["src/plugins/search/plugin.ts"]);
+    expect(selected.kind).toBe("selected");
+    if (selected.kind !== "selected") return;
+    expect(selected.unit).toContain("test/plugins/search/plugin.test.ts");
+    expect(selected.browser).toContain("scripts/autosize-identity-browser.mjs");
+    expect(selected.gates).toEqual(["size"]);
+    expect(selectAffected(["src/does-not-exist.ts"])).toEqual({ kind: "full" });
+  });
+});
