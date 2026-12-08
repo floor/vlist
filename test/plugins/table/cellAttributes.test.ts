@@ -86,6 +86,7 @@ interface BuildOptions {
   columns?: TableColumn<RowItem>[];
   features?: readonly TableFeature<RowItem>[];
   plugins?: Parameters<typeof createVList<RowItem>>[1];
+  classPrefix?: string;
 }
 
 function build(opts: BuildOptions = {}): {
@@ -102,6 +103,7 @@ function build(opts: BuildOptions = {}): {
     {
       container,
       items,
+      ...(opts.classPrefix ? { classPrefix: opts.classPrefix } : {}),
       item: { height: ROW_HEIGHT, template: (item: RowItem) => item.A },
     },
     [
@@ -117,7 +119,7 @@ function build(opts: BuildOptions = {}): {
   );
   activeList = list;
 
-  const root = container.querySelector<HTMLElement>(".vlist")!;
+  const root = container.querySelector<HTMLElement>(`.${opts.classPrefix ?? "vlist"}`)!;
   const viewport = container.querySelector<HTMLElement>(".vlist-viewport")!;
   return { list: list as CellTable, root, viewport };
 }
@@ -538,6 +540,46 @@ describe("cellAttributes — placeholders", () => {
     expect(loaded.getAttribute("data-owner")).toBe("3");
     expect(calls).toEqual([1, 2, 3]);
     expect(calls.filter((id) => id === 3)).toHaveLength(1);
+  });
+});
+
+describe("cellAttributes — table-owned classes", () => {
+  it("does not record the cell, alignment, or pin class from the callback", () => {
+    let drop = false;
+    const prefix = "app";
+    const { list, root } = build({
+      classPrefix: prefix,
+      items: makeItems(2),
+      features: [
+        columnPin<RowItem>(),
+        cellAttributes((item, column) => {
+          if (column.key !== "id" || item.id !== 1 || drop) return undefined;
+          return {
+            class: `${prefix}-table-cell ${prefix}-table-cell--right ${prefix}-table-cell--pin-right cell-user`,
+          };
+        }),
+      ],
+    });
+
+    (list as unknown as ColumnPinMethods).setColumnPin("id", "right");
+    const row = root.querySelector<HTMLElement>('[data-index="0"]')!;
+    const cell = Array.from(row.querySelectorAll<HTMLElement>('[role="gridcell"]'))
+      .find((el) => el.textContent === "1")!;
+    expect(cell.classList.contains("cell-user")).toBe(true);
+    expect(cell.classList.contains(`${prefix}-table-cell`)).toBe(true);
+    expect(cell.classList.contains(`${prefix}-table-cell--right`)).toBe(true);
+    expect(cell.classList.contains(`${prefix}-table-cell--pin-right`)).toBe(true);
+
+    drop = true;
+    list.updateItem(1, { A: "changed" });
+    const cleared = Array.from(
+      root.querySelector<HTMLElement>('[data-index="0"]')!.querySelectorAll<HTMLElement>('[role="gridcell"]'),
+    ).find((el) => el.textContent === "1")!;
+    expect(cleared.classList.contains("cell-user")).toBe(false);
+    expect(cleared.classList.contains(`${prefix}-table-cell`)).toBe(true);
+    expect(cleared.classList.contains(`${prefix}-table-cell--right`)).toBe(true);
+    expect(cleared.classList.contains(`${prefix}-table-cell--pin-right`)).toBe(true);
+    expect(cleared.className).not.toBe("");
   });
 });
 
