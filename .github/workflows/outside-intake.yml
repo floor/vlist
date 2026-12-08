@@ -48,6 +48,19 @@ jobs:
             && !['OWNER', 'MEMBER', 'COLLABORATOR'].includes(subject.author_association);
           if (!outside || event.repository?.private !== false) process.exit(0);
           if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid repository');
+          const repoName = event.repository.name?.toLowerCase();
+          if (event.repository.full_name?.toLowerCase() !== repository.toLowerCase()
+            || repoName !== repository.split('/')[1].toLowerCase()) {
+            throw new Error('Repository event metadata does not match the workflow repository');
+          }
+          const teamNames = new Map([
+            ['material', 'material'],
+            ['vlist', 'vlist'],
+            ['md3.io', 'md3.io'],
+            ['teamcli', 'TeamCLI'],
+          ]);
+          const teamName = teamNames.get(repoName);
+          if (!teamName) throw new Error('Repository is not configured for outside intake');
           if (!Number.isSafeInteger(issue?.number) || issue.number < 1) throw new Error('Invalid issue number');
           if (isComment && (!Number.isSafeInteger(subject.id) || subject.id < 1)) throw new Error('Invalid comment ID');
 
@@ -62,7 +75,7 @@ jobs:
           const message = 'Thanks for taking the time to share this. We’ll try to reproduce the reported behavior on the base branch and share our verdict here in our next update.\n\n'
             + '[Contribution guide](https://github.com/' + repository + '/blob/HEAD/' + guide + ')\n\n'
             + marker + '\n\n'
-            + 'This is an automatic acknowledgement; a person-reviewed verdict follows.';
+            + "This is an automatic acknowledgement; the " + teamName + " team's verdict follows.";
 
           async function request(method, path, body) {
             const response = await fetch('https://api.github.com/' + path, {
