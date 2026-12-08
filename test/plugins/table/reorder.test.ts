@@ -17,7 +17,7 @@
  */
 
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
-import { describe, it, expect, beforeAll, afterAll, afterEach, mock } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, afterEach, mock, spyOn } from "bun:test";
 import { capturePrototypeGeometry } from "../../helpers/geometry";
 import { createVList } from "../../../src/core/create";
 import { table, type TableMethods } from "../../../src/plugins/table/plugin";
@@ -716,57 +716,65 @@ describe("columnReorder — pointer drag, drop indicator, capture/cancel, and ed
       cellB.dispatchEvent(
         new PointerEvent("pointerdown", { clientX: 150, button: 0, pointerId: 2, bubbles: true } as any),
       );
-      // First move activates drag and targets index 2 (boundary 300px)
-      cellB.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 260, pointerId: 2, bubbles: true } as any),
-      );
 
-      const indicator = root.querySelector<HTMLElement>(".vlist-table-drop-indicator")!;
-      let transformWrites = 0;
-      let currentTransform = indicator.style.transform;
-      Object.defineProperty(indicator.style, "transform", {
-        get: () => currentTransform,
-        set: (v: string) => {
-          transformWrites++;
-          currentTransform = v;
-        },
-        configurable: true,
-      });
+      // happy-dom 20.14's style proxy rejects defineProperty on transform.
+      // Assignments go through CSSStyleDeclaration.prototype.setProperty, and `this`
+      // there is the target, not the proxy `element.style` returns.
+      const setPropSpy = spyOn(CSSStyleDeclaration.prototype, "setProperty");
+      const mark = Symbol("indicator-style");
+      const transformWrites = (): number =>
+        setPropSpy.mock.calls.filter((args, i) => {
+          const ctx = setPropSpy.mock.contexts[i] as Record<symbol, true> | undefined;
+          return ctx?.[mark] === true && args[0] === "transform";
+        }).length;
 
-      // Moving within the same target column C (265, 270, 275) must NOT rewrite style.transform
-      cellB.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 265, pointerId: 2, bubbles: true } as any),
-      );
-      cellB.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 270, pointerId: 2, bubbles: true } as any),
-      );
-      expect(transformWrites).toBe(0);
+      try {
+        // First move activates drag and targets index 2 (boundary 300px)
+        cellB.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 260, pointerId: 2, bubbles: true } as any),
+        );
+        const indicator = root.querySelector<HTMLElement>(".vlist-table-drop-indicator")!;
+        (indicator.style as unknown as Record<symbol, true>)[mark] = true;
+        expect(transformWrites()).toBeGreaterThan(0);
+        setPropSpy.mockClear();
 
-      // Move into right 40px edge zone (clientX = 390) -> auto-scrolls and schedules RAF
-      cellB.dispatchEvent(
-        new PointerEvent("pointermove", { clientX: 390, pointerId: 2, bubbles: true } as any),
-      );
-      expect(viewport.scrollLeft).toBeGreaterThan(0);
-      expect(rafQueue.length).toBe(1);
+        // Moving within the same target column C (265, 270, 275) must NOT rewrite style.transform
+        cellB.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 265, pointerId: 2, bubbles: true } as any),
+        );
+        cellB.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 270, pointerId: 2, bubbles: true } as any),
+        );
+        expect(transformWrites()).toBe(0);
 
-      // Run one queued auto-scroll RAF frame
-      const frame1 = rafQueue.shift()!;
-      frame1(16);
-      expect(dispatchedEvents.length).toBeGreaterThanOrEqual(2);
-      // Every scroll event dispatched by auto-scroll must be the exact same reused Event("scroll") instance
-      for (const ev of dispatchedEvents) {
-        expect(ev).toBe(dispatchedEvents[0]!);
+        // Move into right 40px edge zone (clientX = 390) -> auto-scrolls and schedules RAF
+        cellB.dispatchEvent(
+          new PointerEvent("pointermove", { clientX: 390, pointerId: 2, bubbles: true } as any),
+        );
+        expect(viewport.scrollLeft).toBeGreaterThan(0);
+        expect(rafQueue.length).toBe(1);
+
+        // Run one queued auto-scroll RAF frame
+        const frame1 = rafQueue.shift()!;
+        frame1(16);
+        expect(dispatchedEvents.length).toBeGreaterThanOrEqual(2);
+        // Every scroll event dispatched by auto-scroll must be the exact same reused Event("scroll") instance
+        for (const ev of dispatchedEvents) {
+          expect(ev).toBe(dispatchedEvents[0]!);
+        }
+
+        // getBoundingClientRect must have been called at most once (on pointerdown), never per move or per frame
+        expect(rectCalls).toBeLessThanOrEqual(1);
+
+        // Pointerup must cancel the pending auto-scroll RAF
+        expect(rafQueue.length).toBe(1);
+        cellB.dispatchEvent(
+          new PointerEvent("pointerup", { clientX: 390, pointerId: 2, bubbles: true } as any),
+        );
+        expect(cancelledIds.size).toBeGreaterThan(0);
+      } finally {
+        setPropSpy.mockRestore();
       }
-
-      // getBoundingClientRect must have been called at most once (on pointerdown), never per move or per frame
-      expect(rectCalls).toBeLessThanOrEqual(1);
-
-      // Pointerup must cancel the pending auto-scroll RAF
-      expect(rafQueue.length).toBe(1);
-      cellB.dispatchEvent(
-        new PointerEvent("pointerup", { clientX: 390, pointerId: 2, bubbles: true } as any),
-      );
-      expect(cancelledIds.size).toBeGreaterThan(0);
     } finally {
       globalThis.requestAnimationFrame = origRaf;
       globalThis.cancelAnimationFrame = origCancelRaf;

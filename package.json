@@ -138,12 +138,12 @@
     }
   },
   "devDependencies": {
-    "@happy-dom/global-registrator": "^20.9.0",
+    "@happy-dom/global-registrator": "^20.14.6",
     "@types/bun": "^1.0.0",
     "@types/jsdom": "^27.0.0",
     "@types/react": "^19.2.13",
     "@types/react-dom": "^19.2.3",
-    "happy-dom": "^20.9.0",
+    "happy-dom": "^20.14.6",
     "jsdom": "^28.0.0",
     "puppeteer-core": "^24.43.1",
     "react": "19.2.7",
