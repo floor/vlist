@@ -282,6 +282,7 @@ The touch-only `.vlist-item--touch-sort` class suppresses selection and callouts
 | `table()` + `columnPin()` | 51.8 KB | 18.7 KB |
 | `table()` + `columnReorder()` | 52.6 KB | 19.0 KB |
 | `table()` + `rowAttributes()` | 46.7 KB | 17.2 KB |
+| `table()` + `cellAttributes()` | 47.5 KB | 17.4 KB |
 | `masonry()` | 39.9 KB | 15.0 KB |
 | `tree()` | 43.5 KB | 15.8 KB |
 | `search()` | 37.2 KB | 14.3 KB |
@@ -333,6 +334,22 @@ const myTable = createVList({
 myTable.on('column:click', ({ key, index, event }) => { /* a header cell was clicked */ })
 myTable.on('column:sort', ({ key, direction }) => { /* re-sort data */ })
 myTable.on('column:resize', ({ key, width }) => { /* persist widths */ })
+```
+
+`cellAttributes()` sets classes and attributes on the `role="gridcell"` element, the same way `rowAttributes()` does for the row. Pass it in `table({ features })`. The callback runs for each data cell about to show an item and returns `{ class, attrs }`. What it wrote is removed when that cell is reused for another item, so nothing carries over. `role`, `aria-colindex`, `style` and the table's own cell classes stay with the table. A placeholder row or a group header is skipped. A table that does not pass the feature does not download it.
+
+```typescript
+import { createVList, table, cellAttributes } from 'vlist'
+
+table({
+  columns,
+  features: [
+    cellAttributes((item, column, rowIndex) => ({
+      class: column.key === 'balance' && item.balance < 0 ? 'cell--negative' : undefined,
+      attrs: { 'data-col': column.key, title: column.key === 'name' ? item.name : undefined },
+    })),
+  ],
+})
 ```
 
 A control supplied in a header `label` that is not one of `a[href]`, `button`, `input`, `select`,

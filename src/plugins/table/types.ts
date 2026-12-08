@@ -238,6 +238,27 @@ export interface RowAttributes {
   attrs?: Record<string, string | number | boolean | null | undefined> | undefined;
 }
 
+/**
+ * Extra classes and attributes for one table cell, returned by the
+ * `cellAttributes()` callback. Same shape as {@link RowAttributes}.
+ *
+ * - `class` is added beside the table's own cell classes (`vlist-table-cell`
+ *   and an alignment or pin class). The feature only adds and removes the
+ *   names it wrote.
+ * - `attrs` are set on the `role="gridcell"` element. A `null`, `undefined`
+ *   or `false` value removes the attribute; `true` sets it to `""`.
+ *
+ * The table owns `role`, `aria-colindex`, `style` and `class` (as an
+ * attribute). A record that names one never overrides it. Placeholder rows
+ * and group headers are never decorated.
+ */
+export interface CellAttributes {
+  /** Extra class names for the cell */
+  class?: string | undefined;
+  /** Attributes to set on the cell element */
+  attrs?: Record<string, string | number | boolean | null | undefined> | undefined;
+}
+
 // =============================================================================
 // Resolved Column (internal — widths computed)
 // =============================================================================

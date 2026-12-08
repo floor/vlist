@@ -11,6 +11,15 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+Tables can decorate each cell with classes and attributes through an opt-in feature.
+
+Who is affected: tables that opt in to `cellAttributes()`; nothing changes for other lists.
+
+### Added
+
+- `table({ features: [cellAttributes(fn)] })`: `fn(item, column, rowIndex)` returns the classes and attributes a cell carries while it shows that item. They are removed when the cell is reused for another item or another column, and the table keeps `role`, `aria-colindex`, `style` and its own cell classes. Placeholder rows and group headers are skipped. A table that does not pass the feature does not download it.
+- `table()` stays 17137 bytes gzipped. The new `table()` + `cellAttributes()` bundle measures 17860 bytes gzipped against its 17940-byte budget.
+
 ## [3.8.13] - 2026-11-28
 
 An edit that brings a row into an active search filter regroups once. A throw leaves the previous filter unless a nested edit has already committed, and the search event reports the count the list keeps; the release command opens the release PR and exits, and `--signature` appends a signature line to the release commit and the PR body.

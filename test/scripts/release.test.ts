@@ -691,6 +691,7 @@ describe("SIZE_ROW_SCENARIOS", () => {
       { label: "`table()` + `columnPin()`", scenario: "table + columnPin" },
       { label: "`table()` + `columnReorder()`", scenario: "table + columnReorder" },
       { label: "`table()` + `rowAttributes()`", scenario: "table + rowAttributes" },
+      { label: "`table()` + `cellAttributes()`", scenario: "table + cellAttributes" },
       { label: "`masonry()`", scenario: "masonry" },
       { label: "`tree()`", scenario: "tree" },
       { label: "`search()`", scenario: "search" },
