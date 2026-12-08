@@ -310,7 +310,7 @@ function changedFiles(base: string): string[] {
   const untracked = text(["ls-files", "--others", "--exclude-standard"])
     .split("\n")
     .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+    .filter((line) => line.length > 0 && !line.startsWith("node_modules/") && line !== "node_modules");
   return uniq([...committed, ...unstaged, ...staged, ...untracked]);
 }
 
