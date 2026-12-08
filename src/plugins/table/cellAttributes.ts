@@ -10,8 +10,10 @@
  * a column reorder moves the cell element with its column. This module
  * remembers what it wrote on the element and diffs it when the item, the
  * row index or the column key changes, and re-adds its own class names on
- * every frame. Nothing global to reset: a released element carries its own
- * memo, and the pool drops the cell with the row.
+ * every frame. The table's cell, alignment and pin classes are not added
+ * and not recorded, whatever the callback repeats. Nothing global to reset:
+ * a released element carries its own memo, and the pool drops the cell with
+ * the row.
  *
  * Mounted only through `table({ features: [cellAttributes()] })`. Not
  * imported by `table()`, so a plain table pays nothing for it.
@@ -34,6 +36,25 @@ const CELL_ROLE = "gridcell";
 /** Split a `class` string, dropping empty names (`classList.add` rejects ""). */
 const classNames = (value: string | undefined): string[] =>
   value ? value.split(/\s+/).filter(Boolean) : [];
+
+/**
+ * Classes the table paints on a cell for this prefix. A callback that
+ * repeats one is not adding a class of its own, and recording it would
+ * strip the table's class when a later record drops the string.
+ */
+const ownedCellClasses = (prefix: string): Set<string> => {
+  const cell = `${prefix}-table-cell`;
+  return new Set([
+    cell,
+    `${cell}--left`,
+    `${cell}--center`,
+    `${cell}--right`,
+    `${cell}--pin-left`,
+    `${cell}--pin-left-last`,
+    `${cell}--pin-right`,
+    `${cell}--pin-right-first`,
+  ]);
+};
 
 /** A row whose item has not loaded yet: `data()` paints it with a generated id. */
 const isPlaceholder = (item: VListItem): boolean =>
@@ -92,7 +113,10 @@ export function cellAttributes<T extends VListItem = VListItem>(
         const getLayout = ctx.hooks.get("_getTableLayout") as
           | (() => TableLayout<T>)
           | undefined;
-        replaceRenderer?.((base) => (base && getLayout ? wrapRenderer(base, fn, getLayout) : base));
+        const owned = ownedCellClasses(ctx.config.classPrefix);
+        replaceRenderer?.((base) =>
+          base && getLayout ? wrapRenderer(base, fn, getLayout, owned) : base,
+        );
       };
     },
   };
@@ -102,6 +126,7 @@ function wrapRenderer<T extends VListItem>(
   base: TableRendererInstance<T>,
   fn: (item: T, column: TableColumn<T>, rowIndex: number) => CellAttributes | void,
   getLayout: () => TableLayout<T>,
+  owned: Set<string>,
 ): TableRendererInstance<T> {
   const strip = (el: MemoCell<T>): void => {
     const memo = el.__vlistCellAttrs;
@@ -147,7 +172,7 @@ function wrapRenderer<T extends VListItem>(
         index,
         columnKey: column.key,
         names,
-        classes: classNames(record?.class),
+        classes: classNames(record?.class).filter((name) => !owned.has(name)),
       };
       el.__vlistCellAttrs = memo;
     }
