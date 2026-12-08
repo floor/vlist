@@ -170,7 +170,7 @@ bun run test:affected --list
 
 ### Affected tests
 
-`bun run test:affected` reads `git diff` against `origin/main` (pass another base as the argument) and runs the unit tests that cover those files. `--list` prints the selection and does not run it. A docs-only change typechecks. Only a leaf plugin folder (`src/plugins/<name>/`) keeps a subset, and that subset still runs every test that reads `src` as a tree. Everything else under `src/` runs the full unit suite, and so does a source file the map does not name. The size and heap gates and the browser scripts are printed with the selection. CI runs the full gate either way.
+`bun run test:affected` reads `git diff` against `origin/main` (pass another base as the argument) and runs the unit tests that cover those files. `--list` prints the selection and does not run it. A docs-only change typechecks. A change inside a plugin folder selects every test that imports a changed file, directly or transitively (the reverse import graph of `src/`, `test/` and `scripts/`), plus every test that reads `src` as a tree. Any change under `src/` lists every browser script and the size and heap gates; run them yourself, since a subset cannot be proven. Shared source (core, rendering, utils, events, types, constants, index, internals, styles, framework entries), non-TypeScript source, a rename or delete, and an import the graph cannot resolve run the full suite. CI runs the full gate either way.
 
 Tests use [Bun's test runner](https://bun.sh/docs/cli/test) with JSDOM for DOM testing. Every domain has corresponding tests mirroring the `src/` structure. Plugin tests use the `createPluginMockContext()` helper from `test/helpers/plugin-context.ts`.
 

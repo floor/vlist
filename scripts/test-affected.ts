@@ -4,35 +4,45 @@
  *   bun run test:affected [base]     # default base origin/main
  *   bun run test:affected --list
  *
- * The map is scripts/test-map.json. Only a leaf plugin folder
- * (src/plugins/<name>/) keeps a subset. Everything else under src/ — core,
- * rendering, utils, events, frameworks, types, the package entry, styles —
- * runs the full unit suite, and so does a source file the map does not name.
- * A plugin subset also runs every test that reads src as a tree (found by
- * scanning test/, not by a hand-kept list). A docs-only change typechecks.
- * Browser scripts and the size and heap gates are printed; this command runs
- * unit tests only. CI is unchanged.
+ * The selection is safe by construction, not by a hand-kept map:
+ *
+ * - Shared source (core, rendering, utils, events, types, constants, index,
+ *   internals, styles, frameworks), any non-TypeScript file under src/, a
+ *   renamed or deleted file, and any import the graph cannot resolve run the
+ *   full suite.
+ * - A change inside a plugin folder selects every test that imports a changed
+ *   file directly or transitively (reverse import graph over src/, test/ and
+ *   scripts/), plus every test that reads src as a tree (a repo-level guard).
+ * - Any change under src/ lists every browser script: a subset cannot be
+ *   proven, and a plugin can build on another (table on grid).
+ * - A docs-only change typechecks.
+ *
+ * Only unit tests run here; browser scripts and the size and heap gates are
+ * printed. CI is unchanged and runs the full gate.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, normalize, relative } from "node:path";
 import map from "./test-map.json";
-
-export interface Area {
-  prefix: string;
-  unit: string[];
-  browser: string[];
-  gates: string[];
-}
 
 export interface TestMap {
   fullPrefixes: string[];
   fullFiles: string[];
   docPrefixes: string[];
   docSuffixes: string[];
+  /** The scripts/*-browser.mjs files of the package.json test:browser script. */
   browsers: string[];
-  areas: Area[];
+}
+
+/** The import graph of src/, test/ and scripts/. Paths are repo-relative. */
+export interface Graph {
+  /** file to the repo-relative files it imports, resolved */
+  imports: Map<string, string[]>;
+  /** files with an import that could not be resolved to a file */
+  unresolved: string[];
+  /** files that read src through the filesystem, a glob or the compiler */
+  readsSrc: Set<string>;
 }
 
 export type Selection =
@@ -52,101 +62,169 @@ const isDoc = (file: string, spec: TestMap): boolean =>
 const isFullPath = (file: string, spec: TestMap): boolean =>
   spec.fullFiles.includes(file) || spec.fullPrefixes.some((prefix) => starts(file, prefix));
 
-const areaFor = (file: string, spec: TestMap): Area | null => {
-  let best: Area | null = null;
-  for (const area of spec.areas) {
-    if (!starts(file, area.prefix)) continue;
-    if (!best || area.prefix.length > best.prefix.length) best = area;
-  }
-  return best;
-};
-
-const uniq = (paths: string[]): string[] => [...new Set(paths)].sort();
+const uniq = (paths: Iterable<string>): string[] => [...new Set(paths)].sort();
 
 const ROOT = join(import.meta.dir, "..");
 
-/** src/plugins/<name>/file — the only source that keeps a subset. */
+const SOURCE_EXT = /\.(?:ts|tsx|mjs|js)$/;
+const isTypeScript = (file: string): boolean => /\.tsx?$/.test(file);
+const isTest = (file: string): boolean => file.startsWith("test/") && file.endsWith(".test.ts");
+
+/** src/plugins/<name>/file — the only source that may select a subset. */
 const pluginLeaf = (file: string): boolean => /^src\/plugins\/[^/]+\/.+/.test(file);
 
-const stringLiterals = (text: string): string[] =>
-  [...text.matchAll(/["'`]([^"'`\n]+)["'`]/g)].map((match) => match[1] ?? "");
+// ---------------------------------------------------------------- graph
 
-/** A directory under src, not one imported file and not the prefix check `"src/"`. */
-const pointsAtSrcDir = (literal: string): boolean => {
-  if (literal === "src" || literal === "src/" || literal === "/src" || literal === "/src/") return false;
-  return /(?:^|\/)src(?:\/|$)/.test(literal) && !/\.(?:ts|tsx|js|mjs|css|json)$/.test(literal);
+// Only comments that start a line: a glob such as "src/**/*.ts" holds a block
+// comment opener and closer, and stripping it would hide code from the parser.
+const stripComments = (text: string): string =>
+  text.replace(/^[ \t]*\/\*[\s\S]*?\*\//gm, "").replace(/^\s*\/\/.*$/gm, "");
+
+interface ParsedImports {
+  specs: string[];
+  /** an import or require whose target is not a string literal */
+  dynamic: boolean;
+}
+
+/** Static, re-export, side-effect, dynamic-literal and require specifiers. */
+export function parseImports(raw: string): ParsedImports {
+  const text = stripComments(raw);
+  const specs: string[] = [];
+  const patterns = [
+    /\bfrom\s*["']([^"']+)["']/g,
+    /\bimport\s*["']([^"']+)["']/g,
+    /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g,
+    /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g,
+  ];
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) if (match[1]) specs.push(match[1]);
+  }
+  const dynamic = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*\))/.test(text);
+  return { specs, dynamic };
+}
+
+const FS_API =
+  /\b(?:readFileSync|readFile|readdirSync|readdir|statSync|existsSync|Bun\.file|Bun\.Glob|scanSync|globSync|glob|readConfigFile|createProgram)\b/;
+const SRC_REF = /["'`/]src(?:["'`/]|$)/m;
+
+/** Reads src as data, not as an import: a repo-level guard when it is a test. */
+export const readsSrcTree = (text: string): boolean => {
+  // Comments are kept on purpose: over-detecting a guard is safe, missing one is not.
+  return (FS_API.test(text) && SRC_REF.test(text)) || (/readConfigFile\s*\(/.test(text) && /tsconfig/.test(text));
 };
 
-/** The file walks src, or loads the package program that covers src. */
-const scansSrcTree = (text: string): boolean => {
-  const walks = /\breaddir(?:Sync)?\s*\(/.test(text)
-    || /scanSync\s*\(/.test(text)
-    || /new\s+Bun\.Glob\s*\(/.test(text);
-  if (walks && stringLiterals(text).some(pointsAtSrcDir)) return true;
-  return /readConfigFile\s*\(/.test(text) && /tsconfig/.test(text);
-};
-
-const localImports = (text: string): string[] =>
-  [...text.matchAll(/from\s+["'](\.[^"']+)["']/g)].map((match) => match[1] ?? "");
-
-const readIfExists = (path: string): string | null => {
+const isFile = (path: string): boolean => {
   try {
-    return readFileSync(path, "utf8");
+    return statSync(path).isFile();
   } catch {
-    return null;
+    return false;
   }
 };
 
-/**
- * Tests that read src as a tree. A plugin's own tests never see that, so a
- * subset still runs them. The list is whatever test/ does, not a remembered set.
- */
-let cachedGuards: { root: string; tests: string[] } | null = null;
+/** The repo-relative file a relative specifier names, or null. */
+function resolveSpec(root: string, from: string, spec: string): string | null {
+  const base = normalize(join(dirname(from), spec));
+  const swapped = base.replace(/\.m?js$/, "");
+  const candidates = [
+    base,
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.mjs`,
+    `${base}.js`,
+    `${swapped}.ts`,
+    join(base, "index.ts"),
+    join(base, "index.js"),
+  ];
+  for (const candidate of candidates) {
+    if (isFile(join(root, candidate))) return candidate;
+  }
+  return null;
+}
 
-export function guardTests(root = ROOT): string[] {
-  if (cachedGuards?.root === root) return cachedGuards.tests;
-  const found: string[] = [];
+export function buildGraph(root: string = ROOT): Graph {
+  const imports = new Map<string, string[]>();
+  const unresolved: string[] = [];
+  const readsSrc = new Set<string>();
   const walk = (dir: string): void => {
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      const abs = join(dir, entry.name);
+    for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${entry.name}`;
       if (entry.isDirectory()) {
-        walk(abs);
+        walk(rel);
         continue;
       }
-      if (!entry.name.endsWith(".test.ts")) continue;
-      const text = readFileSync(abs, "utf8");
-      if (scansSrcTree(text)) {
-        found.push(relative(root, abs));
-        continue;
+      if (!SOURCE_EXT.test(entry.name)) continue;
+      const text = readFileSync(join(root, rel), "utf8");
+      const parsed = parseImports(text);
+      const targets: string[] = [];
+      // scripts/ load build output by a runtime path (dist, a driver); that is
+      // not a source dependency. A computed import in src/ or test/ is.
+      let broken = parsed.dynamic && !rel.startsWith("scripts/");
+      for (const spec of parsed.specs) {
+        if (!spec.startsWith(".")) continue;
+        const target = resolveSpec(root, rel, spec);
+        if (target) targets.push(target);
+        else broken = true;
       }
-      for (const spec of localImports(text)) {
-        if (spec.includes("/src/") || spec.endsWith("/src")) continue;
-        const base = join(dir, spec);
-        const body = readIfExists(base) ?? readIfExists(`${base}.ts`) ?? readIfExists(join(base, "index.ts"));
-        if (body && scansSrcTree(body)) {
-          found.push(relative(root, abs));
-          break;
-        }
-      }
+      imports.set(rel, uniq(targets));
+      if (broken) unresolved.push(rel);
+      if (!rel.startsWith("src/") && readsSrcTree(text)) readsSrc.add(rel);
     }
   };
-  walk(join(root, "test"));
-  const tests = uniq(found);
-  cachedGuards = { root, tests };
-  return tests;
+  for (const dir of ["src", "test", "scripts"]) walk(dir);
+  return { imports, unresolved: uniq(unresolved), readsSrc };
 }
+
+/** reverse edges: file to the files that import it */
+function dependentsOf(graph: Graph): Map<string, string[]> {
+  const reverse = new Map<string, string[]>();
+  for (const [file, targets] of graph.imports) {
+    for (const target of targets) {
+      const list = reverse.get(target);
+      if (list) list.push(file);
+      else reverse.set(target, [file]);
+    }
+  }
+  return reverse;
+}
+
+/** The changed files and everything that imports one of them, transitively. */
+export function closureOf(changed: readonly string[], graph: Graph): Set<string> {
+  const reverse = dependentsOf(graph);
+  const seen = new Set<string>(changed);
+  const queue: string[] = [...changed];
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    for (const dependent of reverse.get(next) ?? []) {
+      if (seen.has(dependent)) continue;
+      seen.add(dependent);
+      queue.push(dependent);
+    }
+  }
+  return seen;
+}
+
+/**
+ * Tests that read src as a tree, found from the files themselves: the test
+ * reads it, or imports (transitively, outside src) a helper that does.
+ */
+export function guardTests(graph: Graph): string[] {
+  if (graph.readsSrc.size === 0) return [];
+  const guards = closureOf([...graph.readsSrc], graph);
+  return uniq([...guards].filter(isTest));
+}
+
+// ------------------------------------------------------------ selection
 
 /** What to run for these paths. `files` is a repo-relative list, already split. */
 export function selectAffected(
   files: readonly string[],
   spec: TestMap = typedMap,
-  guards: readonly string[] = guardTests(),
+  graph: Graph = buildGraph(),
 ): Selection {
   if (files.length === 0) return { kind: "selected", unit: [], browser: [], gates: [] };
 
-  const unit: string[] = [];
+  const changed: string[] = [];
   const browser: string[] = [];
-  const gates: string[] = [];
+  let sourceChanged = false;
   let docsOnly = true;
 
   for (const file of files) {
@@ -156,33 +234,33 @@ export function selectAffected(
     if (!source && isDoc(file, spec)) continue;
     docsOnly = false;
 
-    if (isFullPath(file, spec) || (source && !pluginLeaf(file))) return { kind: "full" };
-
-    const area = areaFor(file, spec);
-    if (area) {
-      unit.push(...area.unit);
-      browser.push(...area.browser);
-      gates.push(...area.gates);
-      continue;
+    if (isFullPath(file, spec)) return { kind: "full" };
+    if (source) {
+      if (!pluginLeaf(file) || !isTypeScript(file)) return { kind: "full" };
+      sourceChanged = true;
     }
-
-    if (!source && spec.browsers.includes(file)) {
-      browser.push(file);
-      continue;
-    }
-
-    if (!source && file.startsWith("test/") && file.endsWith(".test.ts")) {
-      unit.push(file);
-      continue;
-    }
-
-    // A source file the map does not name, or any other unmapped path.
-    return { kind: "full" };
+    // Not in the graph: a deleted or renamed file, or one the graph never saw
+    // (css, html, json, anything outside src, test and scripts).
+    if (!graph.imports.has(file)) return { kind: "full" };
+    changed.push(file);
   }
 
   if (docsOnly) return { kind: "typecheck" };
-  if (files.some((file) => file.startsWith("src/"))) unit.push(...guards);
-  return { kind: "selected", unit: uniq(unit), browser: uniq(browser), gates: uniq(gates) };
+  if (graph.unresolved.length > 0) return { kind: "full" };
+
+  const affected = closureOf(changed, graph);
+  const unit = new Set<string>([...affected].filter(isTest));
+  if (sourceChanged) for (const guard of guardTests(graph)) unit.add(guard);
+
+  if (sourceChanged) browser.push(...spec.browsers);
+  else for (const file of affected) if (spec.browsers.includes(file)) browser.push(file);
+
+  return {
+    kind: "selected",
+    unit: uniq(unit),
+    browser: uniq(browser),
+    gates: sourceChanged ? ["heap", "size"] : [],
+  };
 }
 
 /**
