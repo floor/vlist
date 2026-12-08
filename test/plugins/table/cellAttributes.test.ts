@@ -611,6 +611,55 @@ describe("cellAttributes — table-owned classes", () => {
     expect(cleared.classList.contains(user)).toBe(false);
     expect(cleared.classList.contains(`${prefix}-table-cell`)).toBe(true);
   });
+
+  it("does not add alignment or pin classes the table left off the cell", () => {
+    const { root } = build({
+      items: makeItems(2),
+      features: [
+        cellAttributes((item, column) => {
+          if (column.key !== "A" || item.id !== 1) return undefined;
+          return { class: "vlist-table-cell--right vlist-table-cell--pin-right" };
+        }),
+      ],
+    });
+    const cell = cellsAt(root, 0).find((el) => el.textContent === "A0")!;
+    expect(cell.classList.contains("vlist-table-cell")).toBe(true);
+    expect(cell.classList.contains("vlist-table-cell--right")).toBe(false);
+    expect(cell.classList.contains("vlist-table-cell--pin-right")).toBe(false);
+  });
+
+  it("does not restamp a mounted cell when another row scrolls in or updates", () => {
+    const { list, root, viewport } = build({
+      items: makeItems(80),
+      features: [columnPin<RowItem>(), cellAttributes(() => undefined)],
+    });
+    (list as unknown as ColumnPinMethods).setColumnPin("A", "left");
+
+    const retained = root.querySelector<HTMLElement>('[data-index="6"]')!;
+    const cell = retained.children[0] as HTMLElement & { _pinStamp?: number };
+    expect(cell.classList.contains("vlist-table-cell--pin-left")).toBe(true);
+    const stamp = cell._pinStamp;
+    let toggles = 0;
+    const toggle = cell.classList.toggle.bind(cell.classList);
+    cell.classList.toggle = (token: string, force?: boolean): boolean => {
+      if (token.includes("--pin-")) toggles += 1;
+      return toggle(token, force);
+    };
+
+    viewport.scrollTop = 160;
+    viewport.dispatchEvent(new Event("scroll"));
+    expect(retained.isConnected).toBe(true);
+    expect(retained.getAttribute("data-index")).toBe("6");
+    expect(toggles).toBe(0);
+    expect(cell._pinStamp).toBe(stamp);
+
+    const other = root.querySelector<HTMLElement>('[data-index="7"]')!;
+    const otherCell = other.children[0] as HTMLElement & { _pinStamp?: number };
+    const otherStamp = otherCell._pinStamp;
+    list.updateItem(1, { A: "changed" });
+    expect(other.isConnected).toBe(true);
+    expect(otherCell._pinStamp).toBe(otherStamp);
+  });
 });
 
 describe("cellAttributes — column move, pin and resize", () => {
