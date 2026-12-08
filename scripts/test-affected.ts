@@ -82,8 +82,32 @@ const stripComments = (text: string): string =>
 
 interface ParsedImports {
   specs: string[];
-  /** an import or require whose target is not a string literal */
+  /** an import or require whose target is not a string literal and carries no marker */
   dynamic: boolean;
+}
+
+/**
+ * A comment on the line just above one computed import, saying that this
+ * import loads built output, never src. It covers that one import only: any
+ * other computed import in the same file still counts as unresolved.
+ */
+export const BUILD_OUTPUT_MARKER = "test-affected: computed import loads build output";
+
+const COMPUTED_IMPORT = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*\))/g;
+
+/** True when a computed import in the text is not covered by a marker on the line above it. */
+function hasUnmarkedComputedImport(raw: string): boolean {
+  const lines = raw.split("\n");
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index] ?? "";
+    if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) continue;
+    const count = line.match(COMPUTED_IMPORT)?.length ?? 0;
+    if (count === 0) continue;
+    // A marker covers exactly one computed import, on the next line.
+    const marked = (lines[index - 1] ?? "").includes(BUILD_OUTPUT_MARKER);
+    if (!marked || count > 1) return true;
+  }
+  return false;
 }
 
 /** Static, re-export, side-effect, dynamic-literal and require specifiers. */
@@ -99,14 +123,8 @@ export function parseImports(raw: string): ParsedImports {
   for (const pattern of patterns) {
     for (const match of text.matchAll(pattern)) if (match[1]) specs.push(match[1]);
   }
-  const dynamic = /\b(?:import|require)\s*\(\s*(?!["'][^"'`]*["']\s*\))/.test(text);
-  return { specs, dynamic };
+  return { specs, dynamic: hasUnmarkedComputedImport(raw) };
 }
-
-/** Browser scripts and their drivers: run in full on any src change. */
-const BROWSER_SCRIPT = /^scripts\/(?:[\w-]+-browser|browser-driver|browser-page)\.mjs$/;
-/** A file that carries this comment imports only built output, never src. */
-export const BUILD_OUTPUT_MARKER = "test-affected: computed import loads build output";
 
 const FS_API =
   /\b(?:readFileSync|readFile|readdirSync|readdir|statSync|existsSync|Bun\.file|Bun\.Glob|scanSync|globSync|glob|readConfigFile|createProgram)\b/;
@@ -146,7 +164,7 @@ function resolveSpec(root: string, from: string, spec: string): string | null {
   return null;
 }
 
-export function buildGraph(root: string = ROOT): Graph {
+export function buildGraph(root: string = ROOT, browsers: readonly string[] = typedMap.browsers): Graph {
   const imports = new Map<string, string[]>();
   const unresolved: string[] = [];
   const readsSrc = new Set<string>();
@@ -162,10 +180,11 @@ export function buildGraph(root: string = ROOT): Graph {
       const parsed = parseImports(text);
       const targets: string[] = [];
       // A computed import may load any module, a plugin included, so the graph
-      // cannot account for it: the full suite runs. Two exceptions only: browser
-      // scripts and their drivers (every src change already lists them all), and
-      // a file that marks its computed import as loading build output.
-      let broken = parsed.dynamic && !BROWSER_SCRIPT.test(rel) && !text.includes(BUILD_OUTPUT_MARKER);
+      // cannot account for it: the full suite runs. Two exceptions only: a
+      // browser script listed in test:browser (every src change already runs
+      // them all; a helper that only looks like one is not exempt), and one
+      // import marked on the line above as loading build output.
+      let broken = parsed.dynamic && !browsers.includes(rel);
       for (const spec of parsed.specs) {
         if (!spec.startsWith(".")) continue;
         const target = resolveSpec(root, rel, spec);
@@ -219,6 +238,25 @@ export function guardTests(graph: Graph): string[] {
   return uniq([...guards].filter(isTest));
 }
 
+/**
+ * True when a test imports, directly or transitively, a file the graph cannot
+ * account for. A file no test reaches cannot change a test's outcome; listed
+ * browser scripts are exempt in buildGraph and run in full on any src change.
+ */
+export function testsReachUnresolved(graph: Graph): boolean {
+  if (graph.unresolved.length === 0) return false;
+  const broken = new Set(graph.unresolved);
+  const seen = new Set<string>();
+  const queue: string[] = [...graph.imports.keys()].filter(isTest);
+  for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
+    if (seen.has(next)) continue;
+    seen.add(next);
+    if (broken.has(next)) return true;
+    for (const target of graph.imports.get(next) ?? []) queue.push(target);
+  }
+  return false;
+}
+
 // ------------------------------------------------------------ selection
 
 /** What to run for these paths. `files` is a repo-relative list, already split. */
@@ -253,7 +291,7 @@ export function selectAffected(
   }
 
   if (docsOnly) return { kind: "typecheck" };
-  if (graph.unresolved.length > 0) return { kind: "full" };
+  if (testsReachUnresolved(graph)) return { kind: "full" };
 
   const affected = closureOf(changed, graph);
   const unit = new Set<string>([...affected].filter(isTest));

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
   BUILD_OUTPUT_MARKER,
+  testsReachUnresolved,
   buildGraph,
   closureOf,
   formatSelection,
@@ -151,13 +152,13 @@ describe("selectAffected over a fixed graph", () => {
 });
 
 /** Writes a tiny repo (path to text) and returns its graph. */
-const fixtureGraph = (files: Record<string, string>): Graph => {
+const fixtureGraph = (files: Record<string, string>, browsers: readonly string[] = []): Graph => {
   const root = mkdtempSync(join(tmpdir(), "vlist-affected-"));
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), unmark(text));
   }
-  return buildGraph(root);
+  return buildGraph(root, browsers);
 };
 
 const computed = ["await imp", "ort(moduleName);"].join("");
@@ -176,15 +177,35 @@ describe("a computed import in a script a test reaches", () => {
     expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
   });
 
-  it("stays a subset when the script is a browser script or marks build output", () => {
-    const browser = fixtureGraph({
-      ...files,
-      "scripts/helper.ts": "export {};\n",
-      "scripts/x-browser.mjs": `${computed}\n`,
-    });
+  it("stays a subset when the script is a listed browser script or marks build output", () => {
+    const browser = fixtureGraph(
+      { ...files, "scripts/helper.ts": "export {};\n", "scripts/x-browser.mjs": `${computed}\n` },
+      ["scripts/x-browser.mjs"],
+    );
     expect(browser.unresolved).toEqual([]);
     const marked = fixtureGraph({ ...files, "scripts/helper.ts": `// ${BUILD_OUTPUT_MARKER}\n${computed}\n` });
     expect(marked.unresolved).toEqual([]);
+  });
+
+  it("does not let a marker cover a second computed import in the same file (review probe)", () => {
+    const helper = `// ${BUILD_OUTPUT_MARKER}\n${computed}\nexport const other = async (moduleName: string) => {\n  ${computed}\n};\n`;
+    const graph = fixtureGraph({ ...files, "scripts/helper.ts": helper });
+    expect(graph.unresolved).toEqual(["scripts/helper.ts"]);
+    expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
+  });
+
+  it("does not exempt a helper that is only named like a browser script (review probe)", () => {
+    const graph = fixtureGraph(
+      {
+        ...files,
+        "scripts/helper.ts": "export {};\n",
+        "scripts/load-browser.mjs": `export const load = async (moduleName) => {\n  ${computed}\n};\n`,
+        "test/plugins/p/helper.test.ts": 'import { load } from "@./../../../scripts/load-browser.mjs";\nvoid load;\n',
+      },
+      ["scripts/x-browser.mjs"],
+    );
+    expect(graph.unresolved).toEqual(["scripts/load-browser.mjs"]);
+    expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
   });
 });
 
@@ -238,8 +259,11 @@ describe("the real repository", () => {
   const real = buildGraph();
   const shippedMap = JSON.parse(readFileSync(resolve(import.meta.dir, "../../scripts/test-map.json"), "utf8")) as TestMap;
 
-  it("resolves every import", () => {
-    expect(real.unresolved).toEqual([]);
+  it("has no unresolved import that a test reaches", () => {
+    // tree-search-browser.mjs is a browser script outside test:browser: no test
+    // or gate runs it, so its computed driver import cannot hide a dependency.
+    expect(real.unresolved).toEqual(["scripts/tree-search-browser.mjs"]);
+    expect(testsReachUnresolved(real)).toBe(false);
   });
 
   it("keeps the browser list equal to the test:browser script", () => {
