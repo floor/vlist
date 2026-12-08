@@ -452,6 +452,55 @@ describe("cellAttributes — reserved names", () => {
     expect(aligned.classList.contains("vlist-table-cell--right")).toBe(true);
     expect(aligned.getAttribute("aria-colindex")).toBe("2");
   });
+
+  it("treats ROLE, Aria-Colindex, STYLE and CLASS as the reserved names", () => {
+    const { root } = build({
+      features: [
+        cellAttributes(() => ({
+          attrs: {
+            ROLE: "article",
+            "Aria-Colindex": "99",
+            STYLE: "color: red",
+            CLASS: "from-attr",
+            "data-ok": "kept",
+          },
+        })),
+      ],
+    });
+
+    const cell = cellsAt(root, 0)[0]!;
+    expect(cell.getAttribute("role")).toBe("gridcell");
+    expect(cell.getAttribute("aria-colindex")).toBe("1");
+    expect(cell.style.color).toBe("");
+    expect(cell.style.width).toBe("200px");
+    expect(cell.classList.contains("from-attr")).toBe(false);
+    expect(cell.classList.contains("vlist-table-cell")).toBe(true);
+    expect(cell.getAttribute("data-ok")).toBe("kept");
+  });
+
+  it("keeps the value when a later record spells the same attribute in lower case", () => {
+    let lower = false;
+    const { list, root } = build({
+      items: makeItems(2),
+      features: [
+        cellAttributes((item, column) => {
+          if (column.key !== "A" || item.id !== 1) return undefined;
+          return lower
+            ? { attrs: { "data-status": "ok" } }
+            : { attrs: { "DATA-status": "warn" } };
+        }),
+      ],
+    });
+
+    const cell = cellsAt(root, 0)[0]!;
+    expect(cell.getAttribute("data-status")).toBe("warn");
+
+    lower = true;
+    list.updateItem(1, { A: "changed" });
+    const updated = cellsAt(root, 0)[0]!;
+    expect(updated.getAttribute("data-status")).toBe("ok");
+    expect(updated.textContent).toBe("changed");
+  });
 });
 
 describe("cellAttributes — placeholders", () => {
