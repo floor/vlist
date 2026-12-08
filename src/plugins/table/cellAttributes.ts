@@ -10,10 +10,11 @@
  * a column reorder moves the cell element with its column. This module
  * remembers what it wrote on the element and diffs it when the item, the
  * row index or the column key changes, and re-adds its own class names on
- * every frame. After this feature's classes are removed, a class still on
- * the cell belongs to the table and is neither added nor recorded. A
- * released element carries its own memo, and the pool drops the cell with
- * the row.
+ * every frame. The cell's own class, its center and right alignment
+ * classes, and its pin classes are reserved and never added or recorded.
+ * Any other class still on the cell after this feature's own classes are
+ * removed belongs to the table too. A released element carries its own
+ * memo, and the pool drops the cell with the row.
  *
  * Mounted only through `table({ features: [cellAttributes()] })`. Not
  * imported by `table()`, so a plain table pays nothing for it.
@@ -36,6 +37,19 @@ const CELL_ROLE = "gridcell";
 /** Split a `class` string, dropping empty names (`classList.add` rejects ""). */
 const classNames = (value: string | undefined): string[] =>
   value ? value.split(/\s+/).filter(Boolean) : [];
+
+/**
+ * Built-in cell classes. Reserved even when the table has not painted them
+ * yet, so a callback cannot invent an alignment or a pin. Other modifiers,
+ * such as `${prefix}-table-cell--negative`, stay the caller's.
+ */
+const isReservedCellClass = (prefix: string, name: string): boolean => {
+  const cell = `${prefix}-table-cell`;
+  return name === cell
+    || name === `${cell}--center`
+    || name === `${cell}--right`
+    || name.startsWith(`${cell}--pin-`);
+};
 
 /** A row whose item has not loaded yet: `data()` paints it with a generated id. */
 const isPlaceholder = (item: VListItem): boolean =>
@@ -94,16 +108,9 @@ export function cellAttributes<T extends VListItem = VListItem>(
         const getLayout = ctx.hooks.get("_getTableLayout") as
           | (() => TableLayout<T>)
           | undefined;
-        // Pin writes its classes on commit, after this render. One sync on a
-        // record change puts them on the cell before ownership is decided.
-        const syncPins = (): void => {
-          const getPin = ctx.hooks.get("_getColumnPinState") as
-            | (() => { syncAllPins?: () => void })
-            | undefined;
-          getPin?.()?.syncAllPins?.();
-        };
+        const prefix = ctx.config.classPrefix;
         replaceRenderer?.((base) =>
-          base && getLayout ? wrapRenderer(base, fn, getLayout, syncPins) : base,
+          base && getLayout ? wrapRenderer(base, fn, getLayout, prefix) : base,
         );
       };
     },
@@ -114,9 +121,8 @@ function wrapRenderer<T extends VListItem>(
   base: TableRendererInstance<T>,
   fn: (item: T, column: TableColumn<T>, rowIndex: number) => CellAttributes | void,
   getLayout: () => TableLayout<T>,
-  syncPins: () => void,
+  classPrefix: string,
 ): TableRendererInstance<T> {
-  let pinsSynced = false;
   const strip = (el: MemoCell<T>): void => {
     const memo = el.__vlistCellAttrs;
     if (!memo) return;
@@ -156,16 +162,15 @@ function wrapRenderer<T extends VListItem>(
         }
         if (memo.classes.length > 0) el.classList.remove(...memo.classes);
       }
-      if (!pinsSynced) {
-        pinsSynced = true;
-        syncPins();
-      }
-      // What remains after this feature's classes are gone belongs to the table.
+      // Reserved names stay out even when the cell does not carry them.
+      // Anything still on the cell was not recorded by this feature.
       const wanted = classNames(record?.class);
       const classes: string[] = [];
       for (let c = 0; c < wanted.length; c++) {
         const name = wanted[c]!;
-        if (el.classList.contains(name) || classes.includes(name)) continue;
+        if (isReservedCellClass(classPrefix, name) || el.classList.contains(name) || classes.includes(name)) {
+          continue;
+        }
         classes.push(name);
       }
       memo = {
@@ -187,7 +192,6 @@ function wrapRenderer<T extends VListItem>(
     focusedIndex: number,
     origin?: number,
   ): void => {
-    pinsSynced = false;
     base.render(items, range, selectedIds, focusedIndex, origin);
     const columns = getLayout().columns;
     for (let i = range.start; i <= range.end; i++) {
