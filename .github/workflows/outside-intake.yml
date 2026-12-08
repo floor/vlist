@@ -1,0 +1,115 @@
+name: Outside contribution intake
+
+on:
+  issues:
+    types: [opened]
+  pull_request_target:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+  pull-requests: write
+
+# The group identifies a delivery, rather than a thread. Separate comments on
+# the same discussion can proceed without replacing each other's pending runs.
+concurrency:
+  group: outside-intake-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.number || github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  acknowledge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Acknowledge and label
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile } from 'node:fs/promises';
+
+          const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const repository = process.env.GITHUB_REPOSITORY;
+          const eventName = process.env.GITHUB_EVENT_NAME;
+          const isComment = eventName === 'issue_comment';
+          const isPull = eventName === 'pull_request_target';
+          const issue = isPull ? event.pull_request : event.issue;
+          const subject = isComment ? event.comment : issue;
+          const outside = subject?.user?.type === 'User'
+            && typeof subject.user.login === 'string'
+            && !subject.user.login.toLowerCase().endsWith('[bot]')
+            && typeof subject.author_association === 'string'
+            && !['OWNER', 'MEMBER', 'COLLABORATOR'].includes(subject.author_association);
+          if (!outside || event.repository?.private !== false) process.exit(0);
+          if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error('Invalid repository');
+          if (!Number.isSafeInteger(issue?.number) || issue.number < 1) throw new Error('Invalid issue number');
+          if (isComment && (!Number.isSafeInteger(subject.id) || subject.id < 1)) throw new Error('Invalid comment ID');
+
+          const newLabel = 'triage:new';
+          const acknowledged = 'triage:acknowledged';
+          const labelNames = (item) => new Set((item.labels ?? []).map((label) => label.name));
+          if (isComment && !labelNames(issue).has(newLabel)) process.exit(0);
+          const repoPath = 'repos/' + repository;
+          const discussion = repoPath + '/issues/' + issue.number;
+          const marker = '<!-- outside-intake:' + eventName + ':' + (isComment ? subject.id : issue.number) + ' -->';
+          const guide = repository.toLowerCase() === 'floor/material' ? '.github/CONTRIBUTING.md' : 'CONTRIBUTING.md';
+          const message = 'Thanks for taking the time to share this. We’ll try to reproduce the reported behavior on the base branch and share our verdict here in our next update.\n\n'
+            + '[Contribution guide](https://github.com/' + repository + '/blob/HEAD/' + guide + ')\n\n'
+            + marker;
+
+          async function request(method, path, body) {
+            const response = await fetch('https://api.github.com/' + path, {
+              method,
+              headers: {
+                Accept: 'application/vnd.github+json',
+                Authorization: 'Bearer ' + process.env.GITHUB_TOKEN,
+                'X-GitHub-Api-Version': '2022-11-28',
+                'Content-Type': 'application/json',
+              },
+              body: body === undefined ? undefined : JSON.stringify(body),
+              redirect: 'error',
+              signal: AbortSignal.timeout(10_000),
+            });
+            if (!response.ok) {
+              throw new Error(method + ' ' + path + ' failed with HTTP ' + response.status);
+            }
+            return response;
+          }
+
+          async function alreadyPosted() {
+            for (let page = 1; page <= 25; page++) {
+              const response = await request('GET', discussion + '/comments?per_page=100&page=' + page);
+              const comments = await response.json();
+              if (comments.some((comment) => comment.user?.type === 'Bot'
+                && comment.user.login === 'github-actions[bot]'
+                && typeof comment.body === 'string'
+                && comment.body.split('\n').includes(marker))) return true;
+              if (!/\brel="next"/.test(response.headers.get('link') ?? '')) return false;
+            }
+            throw new Error('Could not verify acknowledgement within the pagination limit');
+          }
+
+          const readIssue = async () => (await request('GET', discussion)).json();
+          const queuedIssue = isComment ? await readIssue() : null;
+          if (queuedIssue && !labelNames(queuedIssue).has(newLabel)) process.exit(0);
+          const posted = await alreadyPosted();
+          const liveIssue = queuedIssue ?? await readIssue();
+          const labelsNow = labelNames(liveIssue);
+          const progressed = liveIssue.state === 'closed'
+            || ['triage:reproducing', 'confirmed', 'not-reproduced', 'needs-info', 'by-design']
+              .some((name) => labelsNow.has(name));
+          if (posted && (labelsNow.has(acknowledged) || (!isComment && progressed))) process.exit(0);
+          if (!posted) await request('POST', discussion + '/comments', { body: message });
+
+          // A comment can only acknowledge work already in the queue. It must
+          // not restore a new label if triage removed it while the job ran.
+          if (isComment && labelsNow.has(acknowledged)) process.exit(0);
+          const labels = isComment ? [acknowledged] : [newLabel, acknowledged];
+          await Promise.all(labels.map((name) => request('GET', repoPath + '/labels/' + encodeURIComponent(name))));
+          const applied = await (await request('POST', discussion + '/labels', { labels })).json();
+          if (!labels.every((name) => applied.some((label) => label.name === name))) {
+            throw new Error('GitHub did not apply all intake labels');
+          }
+          JS
