@@ -405,6 +405,8 @@ chore(deps): update dev dependencies
 5. Open a PR against `main`
 6. Describe what changed and why
 
+Every pull request, from any author, lands on the same evidence as an issue fix. The reviewer, not only the author, shows that the new test or check fails on the base branch.
+
 ### PR Checklist
 
 - [ ] Tests added or updated
@@ -421,6 +423,10 @@ chore(deps): update dev dependencies
 - Include a minimal reproduction
 - Mention browser, OS, and vlist version
 - For performance issues, include measurements
+
+### Issue Triage
+
+A report is where a fix starts, not its proof. Before any work begins, a maintainer reproduces the problem on the current base branch, with their own failing test or a browser measurement. The maintainer then writes the verdict on the issue: **confirmed**, **not reproduced**, or **not a defect**.
 
 ## License
 
