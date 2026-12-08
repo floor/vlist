@@ -10,8 +10,9 @@
  * a column reorder moves the cell element with its column. This module
  * remembers what it wrote on the element and diffs it when the item, the
  * row index or the column key changes, and re-adds its own class names on
- * every frame. The table's cell, alignment and pin classes are not added
- * and not recorded, whatever the callback repeats. Nothing global to reset:
+ * every frame. A class equal to the cell's own class, or starting with
+ * that class plus `--`, belongs to the table and is neither added nor
+ * recorded. Nothing global to reset:
  * a released element carries its own memo, and the pool drops the cell with
  * the row.
  *
@@ -38,22 +39,13 @@ const classNames = (value: string | undefined): string[] =>
   value ? value.split(/\s+/).filter(Boolean) : [];
 
 /**
- * Classes the table paints on a cell for this prefix. A callback that
- * repeats one is not adding a class of its own, and recording it would
- * strip the table's class when a later record drops the string.
+ * True when `name` is the cell's own class or one the table adds onto it
+ * (`${prefix}-table-cell--…`). Recording either would strip the table's
+ * class when a later record drops the string.
  */
-const ownedCellClasses = (prefix: string): Set<string> => {
+const isOwnedCellClass = (prefix: string, name: string): boolean => {
   const cell = `${prefix}-table-cell`;
-  return new Set([
-    cell,
-    `${cell}--left`,
-    `${cell}--center`,
-    `${cell}--right`,
-    `${cell}--pin-left`,
-    `${cell}--pin-left-last`,
-    `${cell}--pin-right`,
-    `${cell}--pin-right-first`,
-  ]);
+  return name === cell || name.startsWith(`${cell}--`);
 };
 
 /** A row whose item has not loaded yet: `data()` paints it with a generated id. */
@@ -113,9 +105,9 @@ export function cellAttributes<T extends VListItem = VListItem>(
         const getLayout = ctx.hooks.get("_getTableLayout") as
           | (() => TableLayout<T>)
           | undefined;
-        const owned = ownedCellClasses(ctx.config.classPrefix);
+        const prefix = ctx.config.classPrefix;
         replaceRenderer?.((base) =>
-          base && getLayout ? wrapRenderer(base, fn, getLayout, owned) : base,
+          base && getLayout ? wrapRenderer(base, fn, getLayout, prefix) : base,
         );
       };
     },
@@ -126,7 +118,7 @@ function wrapRenderer<T extends VListItem>(
   base: TableRendererInstance<T>,
   fn: (item: T, column: TableColumn<T>, rowIndex: number) => CellAttributes | void,
   getLayout: () => TableLayout<T>,
-  owned: Set<string>,
+  classPrefix: string,
 ): TableRendererInstance<T> {
   const strip = (el: MemoCell<T>): void => {
     const memo = el.__vlistCellAttrs;
@@ -172,7 +164,7 @@ function wrapRenderer<T extends VListItem>(
         index,
         columnKey: column.key,
         names,
-        classes: classNames(record?.class).filter((name) => !owned.has(name)),
+        classes: classNames(record?.class).filter((name) => !isOwnedCellClass(classPrefix, name)),
       };
       el.__vlistCellAttrs = memo;
     }

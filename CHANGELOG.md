@@ -18,7 +18,7 @@ Who is affected: tables that opt in to `cellAttributes()`; nothing changes for o
 ### Added
 
 - `table({ features: [cellAttributes(fn)] })`: `fn(item, column, rowIndex)` returns the classes and attributes a cell carries while it shows that item. They are removed when the cell is reused for another item or another column, and the table keeps `role`, `aria-colindex`, `style` and its own cell classes. Placeholder rows and group headers are skipped. A table that does not pass the feature does not download it.
-- `table()` stays 17137 bytes gzipped. The new `table()` + `cellAttributes()` bundle measures 17755 bytes gzipped against its 17940-byte budget.
+- `table()` stays 17137 bytes gzipped. The new `table()` + `cellAttributes()` bundle measures 17812 bytes gzipped against its 17940-byte budget.
 
 ## [3.8.13] - 2026-11-28
 
