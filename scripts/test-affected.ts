@@ -103,6 +103,11 @@ export function parseImports(raw: string): ParsedImports {
   return { specs, dynamic };
 }
 
+/** Browser scripts and their drivers: run in full on any src change. */
+const BROWSER_SCRIPT = /^scripts\/(?:[\w-]+-browser|browser-driver|browser-page)\.mjs$/;
+/** A file that carries this comment imports only built output, never src. */
+export const BUILD_OUTPUT_MARKER = "test-affected: computed import loads build output";
+
 const FS_API =
   /\b(?:readFileSync|readFile|readdirSync|readdir|statSync|existsSync|Bun\.file|Bun\.Glob|scanSync|globSync|glob|readConfigFile|createProgram)\b/;
 const SRC_REF = /["'`/]src(?:["'`/]|$)/m;
@@ -156,9 +161,11 @@ export function buildGraph(root: string = ROOT): Graph {
       const text = readFileSync(join(root, rel), "utf8");
       const parsed = parseImports(text);
       const targets: string[] = [];
-      // scripts/ load build output by a runtime path (dist, a driver); that is
-      // not a source dependency. A computed import in src/ or test/ is.
-      let broken = parsed.dynamic && !rel.startsWith("scripts/");
+      // A computed import may load any module, a plugin included, so the graph
+      // cannot account for it: the full suite runs. Two exceptions only: browser
+      // scripts and their drivers (every src change already lists them all), and
+      // a file that marks its computed import as loading build output.
+      let broken = parsed.dynamic && !BROWSER_SCRIPT.test(rel) && !text.includes(BUILD_OUTPUT_MARKER);
       for (const spec of parsed.specs) {
         if (!spec.startsWith(".")) continue;
         const target = resolveSpec(root, rel, spec);

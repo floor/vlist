@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import {
+  BUILD_OUTPUT_MARKER,
   buildGraph,
   closureOf,
   formatSelection,
@@ -145,6 +147,44 @@ describe("selectAffected over a fixed graph", () => {
 
   it("keeps a doc beside a plugin change from dropping the plugin tests", () => {
     expect(selected(["README.md", "src/plugins/a/plugin.ts"]).unit).toContain("test/plugins/a/plugin.test.ts");
+  });
+});
+
+/** Writes a tiny repo (path to text) and returns its graph. */
+const fixtureGraph = (files: Record<string, string>): Graph => {
+  const root = mkdtempSync(join(tmpdir(), "vlist-affected-"));
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), unmark(text));
+  }
+  return buildGraph(root);
+};
+
+const computed = ["await imp", "ort(moduleName);"].join("");
+
+describe("a computed import in a script a test reaches", () => {
+  const files = {
+    "src/plugins/p/plugin.ts": "export const p = 1;\n",
+    "scripts/helper.ts": `export const load = async (moduleName: string) => {\n  ${computed}\n};\n`,
+    "test/plugins/p/helper.test.ts": 'import { load } from "@./../../../scripts/helper";\nvoid load;\n',
+    "test/plugins/p/other.test.ts": "export {};\n",
+  };
+
+  it("is unresolved, so a plugin change runs the full suite (the reviewer's case)", () => {
+    const graph = fixtureGraph(files);
+    expect(graph.unresolved).toEqual(["scripts/helper.ts"]);
+    expect(selectAffected(["src/plugins/p/plugin.ts"], map, graph)).toEqual({ kind: "full" });
+  });
+
+  it("stays a subset when the script is a browser script or marks build output", () => {
+    const browser = fixtureGraph({
+      ...files,
+      "scripts/helper.ts": "export {};\n",
+      "scripts/x-browser.mjs": `${computed}\n`,
+    });
+    expect(browser.unresolved).toEqual([]);
+    const marked = fixtureGraph({ ...files, "scripts/helper.ts": `// ${BUILD_OUTPUT_MARKER}\n${computed}\n` });
+    expect(marked.unresolved).toEqual([]);
   });
 });
 

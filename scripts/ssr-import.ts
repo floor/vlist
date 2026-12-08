@@ -169,6 +169,7 @@ export const runSsrImport = async (root: string): Promise<void> => {
       continue;
     }
     try {
+      // test-affected: computed import loads build output
       await import(abs);
       console.log(`ok ${entry.specifier}`);
     } catch (err: unknown) {
