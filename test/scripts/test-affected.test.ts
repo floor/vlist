@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { pathsFromDiffStatus, selectAffected, type TestMap } from "../../scripts/test-affected";
+import { formatSelection, pathsFromDiffStatus, selectAffected, type TestMap } from "../../scripts/test-affected";
 
 const map: TestMap = {
   fullPrefixes: ["src/core/", ".github/", "test/helpers/"],
@@ -34,6 +34,7 @@ describe("selectAffected", () => {
       unit: [
         "test/integration/search-navigate-selection.test.ts",
         "test/plugins/search/plugin.test.ts",
+        "test/scripts/shipped-exports.test.ts",
       ],
       browser: ["scripts/autosize-identity-browser.mjs"],
       gates: ["size"],
@@ -45,7 +46,7 @@ describe("selectAffected", () => {
     const selected = selectAffected(["src/plugins/search/match.ts"], map);
     expect(selected).toEqual({
       kind: "selected",
-      unit: ["test/plugins/search/plugin.test.ts"],
+      unit: ["test/plugins/search/plugin.test.ts", "test/scripts/shipped-exports.test.ts"],
       browser: [],
       gates: ["size"],
     });
@@ -109,11 +110,21 @@ describe("selectAffected", () => {
     }
   });
 
-  it("selects the scroll-mode browser script for the shared emitter", () => {
-    const selected = selectAffected(["src/events/emitter.ts"]);
+  it("includes the shipped-exports check for a plugin barrel", () => {
+    const selected = selectAffected(["src/plugins/search/index.ts"]);
     expect(selected.kind).toBe("selected");
     if (selected.kind !== "selected") return;
-    expect(selected.browser).toContain("scripts/scroll-mode-browser.mjs");
+    expect(selected.unit).toContain("test/scripts/shipped-exports.test.ts");
+  });
+
+  it("runs the full suite for the shared emitter and lists every browser script", () => {
+    expect(selectAffected(["src/events/emitter.ts"])).toEqual({ kind: "full" });
+    expect(selectAffected(["src/events/index.ts"])).toEqual({ kind: "full" });
+    expect(selectAffected(["src/core/pipeline.ts"])).toEqual({ kind: "full" });
+    expect(selectAffected(["src/rendering/aria.ts"])).toEqual({ kind: "full" });
+    const plan = formatSelection(selectAffected(["src/events/emitter.ts"]));
+    expect(plan).toContain("scripts/scroll-mode-browser.mjs");
+    expect(plan).toContain("scripts/table-header-browser.mjs");
   });
 
   it("runs the full suite for an unmapped source markdown file", () => {
@@ -131,5 +142,6 @@ describe("selectAffected", () => {
     expect(renamed.kind).toBe("selected");
     if (renamed.kind !== "selected") return;
     expect(renamed.unit).toContain("test/config/resolve.test.ts");
+    expect(renamed.unit).toContain("test/scripts/shipped-exports.test.ts");
   });
 });

@@ -4,11 +4,13 @@
  *   bun run test:affected [base]     # default base origin/main
  *   bun run test:affected --list
  *
- * The map is scripts/test-map.json. Shared code (core, rendering, types,
- * constants, styles, the package entry, the lockfile, CI) runs the full unit
- * suite. A source file the map does not name does too. A docs-only change
- * typechecks and does not run tests. Browser scripts and the size and heap
- * gates are printed; this command runs unit tests only. CI is unchanged.
+ * The map is scripts/test-map.json. Shared code (core, rendering, events,
+ * types, constants, styles, the package entry, the lockfile, CI) runs the
+ * full unit suite. A source file the map does not name does too. Every other
+ * change under src/ also runs the shipped-exports check: a barrel can drop a
+ * public name and still pass the tests named for that folder. A docs-only
+ * change typechecks and does not run tests. Browser scripts and the size and
+ * heap gates are printed; this command runs unit tests only. CI is unchanged.
  */
 
 import { execFileSync, spawnSync } from "node:child_process";
@@ -58,6 +60,9 @@ const areaFor = (file: string, spec: TestMap): Area | null => {
 
 const uniq = (paths: string[]): string[] => [...new Set(paths)].sort();
 
+/** A public re-export can change the package surface without failing a plugin test. */
+const SHIPPED_EXPORTS = "test/scripts/shipped-exports.test.ts";
+
 /** What to run for these paths. `files` is a repo-relative list, already split. */
 export function selectAffected(files: readonly string[], spec: TestMap = typedMap): Selection {
   if (files.length === 0) return { kind: "selected", unit: [], browser: [], gates: [] };
@@ -99,6 +104,7 @@ export function selectAffected(files: readonly string[], spec: TestMap = typedMa
   }
 
   if (docsOnly) return { kind: "typecheck" };
+  if (files.some((file) => file.startsWith("src/"))) unit.push(SHIPPED_EXPORTS);
   return { kind: "selected", unit: uniq(unit), browser: uniq(browser), gates: uniq(gates) };
 }
 
