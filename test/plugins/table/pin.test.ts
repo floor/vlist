@@ -11,7 +11,7 @@
  */
 
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
-import { describe, it, expect, beforeAll, afterAll, afterEach, spyOn } from "bun:test";
+import { describe, it, expect, beforeAll, afterAll, afterEach } from "bun:test";
 import { capturePrototypeGeometry } from "../../helpers/geometry";
 import { createVList } from "../../../src/core/create";
 import { table } from "../../../src/plugins/table/plugin";
@@ -359,24 +359,33 @@ describe("columnPin — scroll offsets, resize, and virtualized rows", () => {
       50,
     );
 
-    const setPropSpy = spyOn(root.style, "setProperty");
+    // happy-dom 20.14 binds setProperty onto the style target the first time it
+    // is used, so spyOn(root.style, "setProperty") and a prototype spy both miss
+    // later calls. Wrap the bound method itself.
+    const style = root.style;
+    const orig = style.setProperty.bind(style);
+    const calls: string[][] = [];
+    style.setProperty = (name: string, value: string | null, priority?: string): void => {
+      calls.push([name, String(value)]);
+      orig(name, value, priority);
+    };
     try {
       viewport.scrollTop = 400;
       viewport.dispatchEvent(new Event("scroll"));
-      expect(setPropSpy).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
 
       // Horizontal scroll still updates the changed CSS custom properties
       viewport.scrollLeft = 120;
       viewport.dispatchEvent(new Event("scroll"));
-      expect(setPropSpy).toHaveBeenCalledWith("--vlist-table-pin-left", "120px");
-      expect(setPropSpy).toHaveBeenCalledWith("--vlist-table-pin-right", "-480px");
+      expect(calls).toContainEqual(["--vlist-table-pin-left", "120px"]);
+      expect(calls).toContainEqual(["--vlist-table-pin-right", "-480px"]);
 
-      setPropSpy.mockClear();
+      calls.length = 0;
       viewport.scrollTop = 800;
       viewport.dispatchEvent(new Event("scroll"));
-      expect(setPropSpy).not.toHaveBeenCalled();
+      expect(calls).toHaveLength(0);
     } finally {
-      setPropSpy.mockRestore();
+      style.setProperty = orig;
     }
   });
 
