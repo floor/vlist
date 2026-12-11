@@ -90,15 +90,20 @@ function resolveConfig<T extends VListItem>(
   const axis = resolveAxis(raw.orientation, plugins);
   const isX = axis.primary === "x";
   const pad = resolvePadding(raw.padding);
+  // A plugin may own space before the first item: the table's header row
+  // scrolls inside the viewport and its rows start below it. The inset is
+  // folded into the start padding and into the content size, so item offsets,
+  // the visible range, the maximum scroll and scrollToIndex all account for it.
+  const startInset = plugins.reduce((sum, plugin) => sum + (plugin.startInset ?? 0), 0);
   return {
     axis,
     hasCrossAxis: axis.cross !== undefined,
     overscan: raw.overscan ?? OVERSCAN,
     reverse: raw.reverse ?? false,
     classPrefix: raw.classPrefix ?? CLASS_PREFIX,
-    mainAxisPadding: mainAxisPaddingFrom(pad, isX),
+    mainAxisPadding: mainAxisPaddingFrom(pad, isX) + startInset,
     crossAxisPadding: crossAxisPaddingFrom(pad, isX),
-    startPadding: isX ? pad.left : pad.top,
+    startPadding: (isX ? pad.left : pad.top) + startInset,
     endPadding: isX ? pad.right : pad.bottom,
     crossPadStart: isX ? pad.top : pad.left,
     crossPadEnd: isX ? pad.bottom : pad.right,
