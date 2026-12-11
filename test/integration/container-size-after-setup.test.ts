@@ -103,13 +103,18 @@ const plugins = () => [
   search<Row>({ mode: "navigate", position: "none", field: "name" }),
 ];
 
-/** The row's box in viewport space. Past `viewport` means it was scrolled with the pre-setup size. */
+/**
+ * The row's box in viewport space. Past `viewport` means it was scrolled with the
+ * pre-setup size. The table's sticky header row takes the top of the scrollport
+ * (#550), so the rows have that much less room to land in.
+ */
 const expectFullyInside = (scroll: number, viewport: number): void => {
+  const body = viewport - TABLE_HEADER;
   const top = OFFSET - scroll;
   const bottom = top + ITEM;
   expect(top).toBeGreaterThanOrEqual(0);
-  expect(bottom).toBeLessThanOrEqual(viewport);
-  expect(scroll).toBe(OFFSET + ITEM - viewport);
+  expect(bottom).toBeLessThanOrEqual(body);
+  expect(scroll).toBe(OFFSET + ITEM - body);
 };
 
 describe("container size after plugin setup", () => {
