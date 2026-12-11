@@ -11,6 +11,8 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-11
+
 Tables can decorate each cell with classes and attributes through an opt-in feature.
 
 Who is affected: tables that opt in to `cellAttributes()`; nothing changes for other lists.
@@ -2442,7 +2444,8 @@ See [docs/migration.md](docs/migration.md) for the full v1 → v2 migration guid
 
 - **selection**: Implement ARIA multi-select keyboard model with configurable shiftArrowToggle
 
-[Unreleased]: https://github.com/floor/vlist/compare/v3.8.13...HEAD
+[Unreleased]: https://github.com/floor/vlist/compare/v3.9.0...HEAD
+[3.9.0]: https://github.com/floor/vlist/compare/v3.8.13...v3.9.0
 [3.8.13]: https://github.com/floor/vlist/compare/v3.8.12...v3.8.13
 [3.8.12]: https://github.com/floor/vlist/compare/v3.8.11...v3.8.12
 [3.8.11]: https://github.com/floor/vlist/compare/v3.8.10...v3.8.11
