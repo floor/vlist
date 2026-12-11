@@ -67,18 +67,22 @@ function createResolvedLayout(columns: TableColumn<TestItem>[], containerWidth =
 // =============================================================================
 
 describe("createTableHeader - DOM setup", () => {
-  it("should insert header rowgroup before viewport", () => {
+  it("inserts the header row group as the viewport's first child, sticky at its top", () => {
     const { root, viewport } = createTestDOM();
-    createTableHeader(root, 40, "vlist", mock());
+    createTableHeader(root, viewport, 40, "vlist", mock());
 
-    const rowgroup = root.firstChild as HTMLElement;
+    const rowgroup = viewport.firstChild as HTMLElement;
     expect(rowgroup.getAttribute("role")).toBe("rowgroup");
-    expect(rowgroup.nextSibling === viewport).toBe(true);
+    // The scroller moves the header row with the body, and the browser pins it.
+    expect(rowgroup.style.position).toBe("sticky");
+    expect(rowgroup.style.top).toBe("var(--vlist-page-pad, 0px)");
+    expect(rowgroup.style.height).toBe("40px");
+    expect(rowgroup.style.marginBottom).toBe("-40px");
   });
 
   it("should create header row element with correct ARIA", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader(root, viewport, 40, "vlist", mock());
 
     expect(header.element.getAttribute("role")).toBe("row");
     expect(header.element.getAttribute("aria-rowindex")).toBe("1");
@@ -86,31 +90,33 @@ describe("createTableHeader - DOM setup", () => {
   });
 
   it("should set header height from config", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader(root, 36, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader(root, viewport, 36, "vlist", mock());
     expect(header.element.style.height).toBe("36px");
   });
 
   it("should create scroll container inside header", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader(root, viewport, 40, "vlist", mock());
     const scrollContainer = header.element.firstChild as HTMLElement;
     expect(scrollContainer.className).toBe("vlist-table-header-scroll");
     expect(scrollContainer.getAttribute("role")).toBe("presentation");
   });
 
-  it("should set header height CSS variable on root for scrollbar offset", () => {
-    const { root } = createTestDOM();
-    createTableHeader(root, 48, "vlist", mock());
+  it("sizes the sticky row group to the header height (#550)", () => {
+    const { root, viewport } = createTestDOM();
+    createTableHeader(root, viewport, 48, "vlist", mock());
 
-    // Layout is now handled by CSS flex — no inline styles on viewport.
-    // The CSS variable on root allows the custom scrollbar to offset its track.
-    expect(root.style.getPropertyValue('--vlist-table-header-height')).toBe("48px");
+    const rowgroup = viewport.firstChild as HTMLElement;
+    expect(rowgroup.style.height).toBe("48px");
+    // The negative margin cancels the row's flow space: the rows keep their
+    // offsets and start below the header through the engine's start inset.
+    expect(rowgroup.style.marginBottom).toBe("-48px");
   });
 
   it("should use custom class prefix", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader(root, 40, "mytable", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader(root, viewport, 40, "mytable", mock());
     expect(header.element.className).toBe("mytable-table-header");
   });
 });
@@ -121,8 +127,8 @@ describe("createTableHeader - DOM setup", () => {
 
 describe("createTableHeader - rebuild", () => {
   it("should create cells for each column", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name"), col("value")]);
 
     header.rebuild(layout);
@@ -132,8 +138,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should set columnheader role and aria-colindex on cells", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name"), col("value")]);
 
     header.rebuild(layout);
@@ -148,8 +154,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should set data-column-key on cells", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name"), col("value")]);
 
     header.rebuild(layout);
@@ -160,8 +166,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should render string labels as text content", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name", { label: "Full Name" })]);
 
     header.rebuild(layout);
@@ -173,8 +179,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should render DOM element labels by appending", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const labelEl = document.createElement("strong");
     labelEl.textContent = "Bold";
 
@@ -189,8 +195,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should use custom header template when provided", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     const layout = createResolvedLayout([
       col("name", { header: (c) => `Custom: ${c.label}` }),
@@ -203,8 +209,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should use custom header template returning DOM element", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     const layout = createResolvedLayout([
       col("name", {
@@ -223,8 +229,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should add alignment modifier class for center", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("value", { align: "center" })]);
 
     header.rebuild(layout);
@@ -235,8 +241,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should add alignment modifier class for right", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("value", { align: "right" })]);
 
     header.rebuild(layout);
@@ -247,8 +253,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should not add alignment class for left (default)", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name", { align: "left" })]);
 
     header.rebuild(layout);
@@ -260,8 +266,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should add sortable class and sort indicator for sortable columns", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name", { sortable: true })]);
 
     header.rebuild(layout);
@@ -276,8 +282,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should not add sort indicator for non-sortable columns", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name")]);
 
     header.rebuild(layout);
@@ -288,8 +294,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should add resize handles for resizable columns", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
       col("value", { width: 200, resizable: false }),
@@ -307,8 +313,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should clear existing cells on rebuild", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     const layout1 = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout1);
@@ -321,8 +327,8 @@ describe("createTableHeader - rebuild", () => {
   });
 
   it("should restore sort indicator after rebuild", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     const layout = createResolvedLayout([
       col("name", { sortable: true }),
@@ -348,8 +354,8 @@ describe("createTableHeader - rebuild", () => {
 
 describe("createTableHeader - update", () => {
   it("should set scroll container width to layout totalWidth", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { width: 200 }),
       col("value", { width: 300 }),
@@ -362,8 +368,8 @@ describe("createTableHeader - update", () => {
   });
 
   it("should set individual cell widths", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { width: 200 }),
       col("value", { width: 300 }),
@@ -377,8 +383,8 @@ describe("createTableHeader - update", () => {
   });
 
   it("should update widths when called with new layout", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const columns = [
       col("name", { width: 200 }),
       col("value", { width: 300 }),
@@ -402,8 +408,8 @@ describe("createTableHeader - update", () => {
 
 describe("createTableHeader - sort", () => {
   it("should show ascending indicator", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { sortable: true }),
       col("value", { sortable: true }),
@@ -422,8 +428,8 @@ describe("createTableHeader - sort", () => {
   });
 
   it("should show descending indicator", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name", { sortable: true })]);
 
     header.rebuild(layout);
@@ -438,8 +444,8 @@ describe("createTableHeader - sort", () => {
   });
 
   it("should clear indicator when sorting different column", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { sortable: true }),
       col("value", { sortable: true }),
@@ -465,8 +471,8 @@ describe("createTableHeader - sort", () => {
   });
 
   it("should clear all indicators when key is null", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("name", { sortable: true })]);
 
     header.rebuild(layout);
@@ -483,8 +489,8 @@ describe("createTableHeader - sort", () => {
   });
 
   it("should handle updateSort before rebuild (no layout)", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     // Should not throw
     expect(() => header.updateSort("name", "asc")).not.toThrow();
@@ -492,28 +498,19 @@ describe("createTableHeader - sort", () => {
 });
 
 // =============================================================================
-// Scroll Sync
+// No JS scroll sync (#550)
 // =============================================================================
 
-describe("createTableHeader - syncScroll", () => {
-  it("should translate scroll container by negative scrollLeft", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock()) as any;
+describe("createTableHeader - no JS scroll sync (#550)", () => {
+  it("exposes no syncScroll and writes no transform on the scroll container", () => {
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
-    header.syncScroll(150);
-
+    // The header rides the scroller; a scroll handler writing layout was the
+    // source of the one-frame lag in #550.
+    expect((header as unknown as { syncScroll?: unknown }).syncScroll).toBeUndefined();
     const scrollContainer = header.element.firstChild as HTMLElement;
-    expect(scrollContainer.style.transform).toBe("translateX(-150px)");
-  });
-
-  it("should handle zero scroll", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock()) as any;
-
-    header.syncScroll(0);
-
-    const scrollContainer = header.element.firstChild as HTMLElement;
-    expect(scrollContainer.style.transform).toBe("translateX(0px)");
+    expect(scrollContainer.style.transform).toBe("");
   });
 });
 
@@ -523,9 +520,9 @@ describe("createTableHeader - syncScroll", () => {
 
 describe("createTableHeader - click interaction", () => {
   it("should call onSort when clicking a sortable header cell", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { sortable: true })]);
 
     header.rebuild(layout);
@@ -546,10 +543,10 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should call onClick when clicking any header cell", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onClick = mock(() => {});
     const header = createTableHeader<TestItem>(
-      root, 40, "vlist", mock(), undefined, onClick,
+      root, viewport, 40, "vlist", mock(), undefined, onClick,
     );
     const layout = createResolvedLayout([col("name")]);
 
@@ -570,10 +567,10 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should cycle sort: asc → desc → null", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const sortCalls: any[] = [];
     const onSort = mock((e: any) => sortCalls.push(e));
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { sortable: true })]);
 
     header.rebuild(layout);
@@ -603,9 +600,9 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should not emit sort for non-sortable columns", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { sortable: false })]);
 
     header.rebuild(layout);
@@ -620,9 +617,9 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should ignore clicks on resize handles", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([
       col("name", { width: 200, sortable: true, resizable: true }),
     ]);
@@ -637,9 +634,9 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should handle click when no layout is set", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
 
     // Click with no cells — should not throw
     const event = new MouseEvent("click", { bubbles: true });
@@ -648,11 +645,11 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should still sort when the click lands on supplied non-interactive content", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
     const label = document.createElement("span");
     label.textContent = "Name";
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { label, sortable: true })]);
 
     header.rebuild(layout);
@@ -665,13 +662,13 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should leave clicks on a supplied button to the button", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
     const onClick = mock(() => {});
     const button = document.createElement("button");
     const label = document.createElement("span");
     label.appendChild(button);
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort, onClick);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort, onClick);
     const layout = createResolvedLayout([col("name", { label, sortable: true, resizable: true })]);
 
     header.rebuild(layout);
@@ -683,12 +680,12 @@ describe("createTableHeader - click interaction", () => {
   });
 
   it("should leave Enter on a supplied button to the button", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
     const button = document.createElement("button");
     const label = document.createElement("span");
     label.appendChild(button);
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { label, sortable: true })]);
 
     header.rebuild(layout);
@@ -723,9 +720,9 @@ describe("createTableHeader - header content stylesheet", () => {
 
 describe("createTableHeader - resize interaction", () => {
   it("should call onResize during pointer drag on resize handle", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
       col("value", { width: 200 }),
@@ -775,9 +772,9 @@ describe("createTableHeader - resize interaction", () => {
   });
 
   it("should ignore small drags below MIN_DRAG_DELTA", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
     ]);
@@ -811,9 +808,9 @@ describe("createTableHeader - resize interaction", () => {
   });
 
   it("should ignore pointerdown on non-resize elements", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([col("name", { width: 200 })]);
 
     header.rebuild(layout);
@@ -830,8 +827,8 @@ describe("createTableHeader - resize interaction", () => {
   });
 
   it("should handle pointerup when not dragging", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     // Should not throw
     expect(() => {
@@ -841,8 +838,8 @@ describe("createTableHeader - resize interaction", () => {
   });
 
   it("should add active class to handle during drag", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
     ]);
@@ -877,8 +874,8 @@ describe("createTableHeader - resize interaction", () => {
 
 describe("createTableHeader - keyboard navigation", () => {
   it("should set tabindex on header cells (first=0, rest=-1)", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout);
 
@@ -889,8 +886,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should move focus right with ArrowRight", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout);
 
@@ -906,8 +903,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should move focus left with ArrowLeft", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout);
 
@@ -923,8 +920,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should not move past first cell on ArrowLeft", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b")]);
     header.rebuild(layout);
 
@@ -938,8 +935,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should not move past last cell on ArrowRight", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b")]);
     header.rebuild(layout);
 
@@ -954,8 +951,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should jump to first cell on Home", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout);
 
@@ -970,8 +967,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should jump to last cell on End", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout);
 
@@ -984,8 +981,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should not move focus on Alt+Home or Alt+End when columnReorder is not mounted", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout);
 
@@ -1007,9 +1004,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should trigger sort on Enter for sortable columns", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { sortable: true }), col("value")]);
     header.rebuild(layout);
 
@@ -1023,9 +1020,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should trigger sort on Space for sortable columns", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { sortable: true })]);
     header.rebuild(layout);
 
@@ -1039,10 +1036,10 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should cycle sort direction via keyboard: asc → desc → null", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const sortCalls: any[] = [];
     const onSort = mock((e: any) => sortCalls.push(e));
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { sortable: true })]);
     header.rebuild(layout);
 
@@ -1064,9 +1061,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should not trigger sort on non-sortable columns", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([col("name", { sortable: false })]);
     header.rebuild(layout);
 
@@ -1076,9 +1073,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should resize column wider with Ctrl+ArrowRight", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
       col("value", { width: 200 }),
@@ -1095,9 +1092,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should resize column narrower with Ctrl+ArrowLeft", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
       col("value", { width: 200 }),
@@ -1114,9 +1111,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should resize column wider with Shift+ArrowRight", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
       col("value", { width: 200 }),
@@ -1138,9 +1135,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should resize column narrower with Shift+ArrowLeft", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true }),
       col("value", { width: 200 }),
@@ -1163,12 +1160,12 @@ describe("createTableHeader - keyboard navigation", () => {
 
   // Serial: focus and document.activeElement are process globals.
   it.serial("resizes the focused cell on Shift+ArrowLeft/Right without moving roving tabindex or document.activeElement", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock((index: number, newWidth: number) => {
       layout.resizeColumn(index, newWidth);
       header.update(layout);
     });
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("a", { width: 150, resizable: true }),
       col("b", { width: 200, resizable: true }),
@@ -1212,9 +1209,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("does not resize or move focus on Shift+Alt+ArrowLeft/Right when columnPin is not mounted", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("a", { width: 200, resizable: true }),
       col("b", { width: 200, resizable: true }),
@@ -1241,12 +1238,12 @@ describe("createTableHeader - keyboard navigation", () => {
 
   // Serial: focus and document.activeElement are process globals.
   it.serial("leaves Shift+ArrowLeft/Right and ArrowLeft/Right to an <input> inside a header cell", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
     const input = document.createElement("input");
     input.type = "text";
     input.value = "filter";
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: true, header: () => input }),
       col("value", { width: 200, resizable: true }),
@@ -1284,9 +1281,9 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should not resize non-resizable columns", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onResize = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", onResize);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", onResize);
     const layout = createResolvedLayout([
       col("name", { width: 200, resizable: false }),
     ]);
@@ -1302,8 +1299,8 @@ describe("createTableHeader - keyboard navigation", () => {
   });
 
   it("should return focus to grid body on ArrowDown", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a")]);
     header.rebuild(layout);
 
@@ -1323,8 +1320,8 @@ describe("createTableHeader - roving index follows focus", () => {
   for (const columnCount of [4, 2]) {
     // Serial: focus and document.activeElement are process globals.
     it.serial(`keeps one focused tab stop after rebuilding with ${columnCount} columns`, () => {
-      const { root } = createTestDOM();
-      const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+      const { root, viewport } = createTestDOM();
+      const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
       const columns = [col("a"), col("b"), col("c"), col("d")];
       const layout = createResolvedLayout(columns);
       const getCells = () => Array.from(
@@ -1369,9 +1366,9 @@ describe("createTableHeader - roving index follows focus", () => {
   // tabindex) and left the index on the cell the arrows were last on (#348).
 
   it("sorts the cell a click focused, not the roving cell", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([
       col("name", { sortable: true }),
       col("value", { sortable: true }),
@@ -1399,8 +1396,8 @@ describe("createTableHeader - roving index follows focus", () => {
 
   // Serial: reads document.activeElement, which is one per process.
   it.serial("continues arrow navigation from the cell a click focused", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([col("a"), col("b"), col("c")]);
     header.rebuild(layout);
 
@@ -1424,9 +1421,9 @@ describe("createTableHeader - roving index follows focus", () => {
   });
 
   it("follows a programmatic focus() to that cell", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([
       col("name", { sortable: true }),
       col("value", { sortable: true }),
@@ -1446,12 +1443,12 @@ describe("createTableHeader - roving index follows focus", () => {
   });
 
   it("moves the tab stop into the cell a label's control takes focus in", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const onSort = mock(() => {});
     const button = document.createElement("button");
     const label = document.createElement("span");
     label.appendChild(button);
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort);
     const layout = createResolvedLayout([
       col("name", { sortable: true }),
       col("value", { label, sortable: true }),
@@ -1479,16 +1476,16 @@ describe("createTableHeader - roving index follows focus", () => {
 
 describe("createTableHeader - visibility", () => {
   it("should hide the header", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     header.hide();
     expect(header.element.style.display).toBe("none");
   });
 
   it("should show the header after hiding", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     header.hide();
     header.show();
@@ -1496,8 +1493,8 @@ describe("createTableHeader - visibility", () => {
   });
 
   it("should not re-show if already visible", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     // Already visible by default — show should be a no-op
     header.show();
@@ -1505,8 +1502,8 @@ describe("createTableHeader - visibility", () => {
   });
 
   it("should not re-hide if already hidden", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
     header.hide();
     header.hide(); // Should be a no-op
@@ -1520,10 +1517,10 @@ describe("createTableHeader - visibility", () => {
 
 describe("createTableHeader - destroy", () => {
   it("should remove the rowgroup from DOM", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
-    const rowgroup = root.firstChild as HTMLElement;
+    const rowgroup = viewport.firstChild as HTMLElement;
     expect(rowgroup.getAttribute("role")).toBe("rowgroup");
 
     header.destroy();
@@ -1532,15 +1529,15 @@ describe("createTableHeader - destroy", () => {
     expect(root.querySelector("[role='rowgroup']")).toBeNull();
   });
 
-  it("should clear the header height CSS variable on root after destroy", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+  it("removes the header row group from the viewport on destroy", () => {
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
-    expect(root.style.getPropertyValue('--vlist-table-header-height')).toBe("40px");
+    expect(viewport.querySelector('[role="rowgroup"]')).not.toBeNull();
 
     header.destroy();
 
-    expect(root.style.getPropertyValue('--vlist-table-header-height')).toBe("");
+    expect(viewport.querySelector('[role="rowgroup"]')).toBeNull();
   });
 });
 
@@ -1550,8 +1547,8 @@ describe("createTableHeader - destroy", () => {
 
 describe("createTableHeader - multi-column sort (#20)", () => {
   it("renders indicators, priority badges, primary-only aria-sort, polite live region, and accessible description", () => {
-    const { root } = createTestDOM();
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock());
+    const { root, viewport } = createTestDOM();
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { label: "Name", sortable: true }),
       col("value", { label: "Date", sortable: true }),
@@ -1620,8 +1617,14 @@ describe("createTableHeader - multi-column sort (#20)", () => {
     listStatus.textContent = "Row 1 of 50 selected";
     root1.appendChild(listStatus);
 
-    const header1 = createTableHeader<TestItem>(root1, 40, "vlist", mock());
-    const header2 = createTableHeader<TestItem>(root2, 40, "vlist", mock());
+    const viewport1 = document.createElement("div");
+    viewport1.className = "vlist-viewport";
+    root1.appendChild(viewport1);
+    const viewport2 = document.createElement("div");
+    viewport2.className = "vlist-viewport";
+    root2.appendChild(viewport2);
+    const header1 = createTableHeader<TestItem>(root1, viewport1, 40, "vlist", mock());
+    const header2 = createTableHeader<TestItem>(root2, viewport2, 40, "vlist", mock());
     const layout = createResolvedLayout([
       col("name", { label: "Name", sortable: true }),
       col("value", { label: "Date", sortable: true }),
@@ -1666,13 +1669,13 @@ describe("createTableHeader - multi-column sort (#20)", () => {
   });
 
   it("Shift+Click, Ctrl+Click, Meta+Click, and Shift+Enter append, flip in place, and remove secondary sorts when multiSort is true", () => {
-    const { root } = createTestDOM();
+    const { root, viewport } = createTestDOM();
     const sortCalls: any[] = [];
     const onSort = mock((e: any) => {
       sortCalls.push(e);
       header.updateSort(e.sorts ?? (e.direction ? [{ key: e.key, direction: e.direction }] : []));
     });
-    const header = createTableHeader<TestItem>(root, 40, "vlist", mock(), onSort, undefined, true);
+    const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock(), onSort, undefined, true);
     const layout = createResolvedLayout([
       col("name", { label: "Name", sortable: true }),
       col("value", { label: "Value", sortable: true }),

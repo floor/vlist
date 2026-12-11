@@ -36,6 +36,7 @@ const setAttr = (el: HTMLElement, name: string, val?: string | null | false): vo
 
 export const createTableHeader = <T extends VListItem = VListItem>(
   root: HTMLElement,
+  viewport: HTMLElement,
   headerHeight: number,
   classPrefix: string,
   onResize: (columnIndex: number, newWidth: number) => void,
@@ -58,8 +59,19 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   element.appendChild(scrollContainer);
 
   rowgroup.appendChild(element);
-  root.insertBefore(rowgroup, root.firstChild);
-  root.style.setProperty("--vlist-table-header-height", `${headerHeight}px`);
+  // The header row is the viewport's first child and sticks to its top: the
+  // scroller moves it horizontally with the rows and pins it vertically, so no
+  // scroll handler writes its position (#550). The rowgroup is the sticky box;
+  // its negative bottom margin cancels the row's flow space, so the rows keep
+  // their offsets and start below it through the engine's start inset.
+  rowgroup.className = `${classPrefix}-table-header-rowgroup`;
+  rowgroup.style.position = "sticky";
+  // page() writes --vlist-page-pad as the caller's band; without page it is unset.
+  rowgroup.style.top = "var(--vlist-page-pad, 0px)";
+  rowgroup.style.zIndex = "6";
+  rowgroup.style.height = `${headerHeight}px`;
+  rowgroup.style.marginBottom = `-${headerHeight}px`;
+  viewport.insertBefore(rowgroup, viewport.firstChild);
 
   const cells = scrollContainer.children as unknown as ArrayLike<
     HTMLElement & { _sort?: HTMLElement }
@@ -147,6 +159,7 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     currentLayout = layout;
     const columns = layout.columns;
     scrollContainer.style.width = `${layout.totalWidth}px`;
+    rowgroup.style.width = `${layout.totalWidth}px`;
     for (let i = 0; i < cells.length && i < columns.length; i++) {
       cells[i]!.style.width = `${columns[i]!.width}px`;
     }
@@ -208,10 +221,6 @@ export const createTableHeader = <T extends VListItem = VListItem>(
       setAttr(cell, "aria-sort", sortIdx === 0 && (s!.direction === "asc" ? "ascending" : "descending"));
       setDesc(cell, sortIdx > 0);
     }
-  };
-
-  const syncScroll = (scrollLeft: number): void => {
-    scrollContainer.style.transform = `translateX(${-scrollLeft}px)`;
   };
 
   const onPointerDown = (e: PointerEvent): void => {
@@ -385,7 +394,6 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     element.removeEventListener("click", onCellClick);
     element.removeEventListener("keydown", onKeyDown);
     element.removeEventListener("focusin", onFocusIn);
-    root.style.removeProperty("--vlist-table-header-height");
     liveRegion = null;
     rowgroup.remove();
     currentSorts = [];
@@ -400,6 +408,5 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     show,
     hide,
     destroy,
-    syncScroll,
-  } as TableHeader<T> & { syncScroll: (scrollLeft: number) => void };
+  } as TableHeader<T>;
 };

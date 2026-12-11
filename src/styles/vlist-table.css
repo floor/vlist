@@ -138,7 +138,6 @@
     display: flex;
     align-items: stretch;
     box-sizing: border-box;
-    will-change: scroll-position;
     contain: layout style;
     background-color: var(--vlist-bg, #ffffff);
     border-bottom: 1px solid var(--vlist-border, #e5e7eb);
@@ -161,6 +160,12 @@
 /* Body cells use physical left offsets even on RTL pages. Keep the header's
    flex order aligned with those cells while preserving inherited text direction. */
 .vlist-table-header-scroll:dir(rtl) {
+    flex-direction: row-reverse;
+}
+
+/* Rows keep physical column order under RTL, as the header's scroll row does;
+   flex direction is the only thing that would reorder them. */
+.vlist-table-row:dir(rtl) {
     flex-direction: row-reverse;
 }
 
@@ -355,9 +360,8 @@
    ============================================================================= */
 
 .vlist-table-cell {
-    position: absolute;
-    top: 0;
-    bottom: 0;
+    position: relative;
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     box-sizing: border-box;
@@ -410,14 +414,6 @@
     background-color: var(--vlist-bg, #ffffff);
 }
 
-.vlist-table-header-cell--pin-left {
-    transform: translateX(var(--vlist-table-pin-left, 0px));
-}
-
-.vlist-table-header-cell--pin-right {
-    transform: translateX(var(--vlist-table-pin-right, 0px));
-}
-
 .vlist-table-header-cell--pin-left:hover,
 .vlist-table-header-cell--pin-right:hover {
     background-color: var(--vlist-bg, #ffffff);
@@ -449,14 +445,6 @@
 .vlist--scrolling .vlist-table-cell--pin-left,
 .vlist--scrolling .vlist-table-cell--pin-right {
     transition: none;
-}
-
-.vlist-table-cell--pin-left {
-    transform: translateX(var(--vlist-table-pin-left, 0px));
-}
-
-.vlist-table-cell--pin-right {
-    transform: translateX(var(--vlist-table-pin-right, 0px));
 }
 
 .vlist-table-row.vlist-item--odd .vlist-table-cell--pin-left,

@@ -270,7 +270,7 @@ describe("render", () => {
     container.remove();
   });
 
-  it("should position cells with left offset and width from layout", () => {
+  it("lays cells out in flow at their column width (sticky pins need in-flow cells)", () => {
     const { renderer, container, layout } = createTestRenderer();
     const items = makeItems(1);
 
@@ -281,7 +281,9 @@ describe("render", () => {
 
     for (let i = 0; i < cols.length; i++) {
       const cell = cells[i] as HTMLElement;
-      expect(cell.style.left).toBe(`${cols[i]!.offset}px`);
+      // Cells are flex children now, so a pinned one can be sticky; their
+      // position comes from the flow, in column order, not from an absolute left.
+      expect(cell.style.left).toBe("");
       expect(cell.style.width).toBe(`${cols[i]!.width}px`);
     }
 
@@ -761,7 +763,7 @@ describe("updateItemClasses", () => {
 // =============================================================================
 
 describe("updateColumnLayout", () => {
-  it("should update cell positions after column resize", () => {
+  it("should update cell widths after column resize", () => {
     const { renderer, container, layout } = createTestRenderer();
     const items = makeItems(2);
 
@@ -780,7 +782,7 @@ describe("updateColumnLayout", () => {
 
       for (let i = 0; i < cols.length; i++) {
         const cell = cells[i] as HTMLElement;
-        expect(cell.style.left).toBe(`${cols[i]!.offset}px`);
+        expect(cell.style.left).toBe("");
         expect(cell.style.width).toBe(`${cols[i]!.width}px`);
       }
     }

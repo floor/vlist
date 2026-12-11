@@ -166,9 +166,11 @@ describe("remeasureItem — table with a function rowHeight", () => {
 
       // Before: 30 rows of 40px, content 1200px.
       expect(row2!.style.height).toBe("40px");
-      expect(row2!.style.transform).toBe("translateY(80px)");
-      expect(row3!.style.transform).toBe("translateY(120px)");
-      expect(f.content().style.height).toBe("1200px");
+      // Row 2 is painted below the 20px header row (#550).
+      expect(row2!.style.transform).toBe("translateY(100px)");
+      expect(row3!.style.transform).toBe("translateY(140px)");
+      // Content covers the rows plus the 20px header row the scroller crosses (#550).
+      expect(f.content().style.height).toBe("1220px");
 
       // The content now needs 80px, but no item data was written: the new
       // height is only visible to the size function.
@@ -180,11 +182,11 @@ describe("remeasureItem — table with a function rowHeight", () => {
       expect(row2!.style.height).toBe("80px");
 
       // Every later row moved down by the delta.
-      expect(row3!.style.transform).toBe("translateY(160px)");
-      expect(row4!.style.transform).toBe("translateY(200px)");
+      expect(row3!.style.transform).toBe("translateY(180px)");
+      expect(row4!.style.transform).toBe("translateY(220px)");
 
       // The scroll content grew with it.
-      expect(f.content().style.height).toBe("1240px");
+      expect(f.content().style.height).toBe("1260px");
     } finally {
       f.dispose();
     }
@@ -610,6 +612,10 @@ describe("remeasureItem — scroll limits", () => {
 
 type SizePairing = "core" | "table" | "groups" | "table + groups";
 
+// A table scrolls its header row inside the viewport, so its rows are painted
+// that much further down than the engine offset (#550).
+const headerInset = (pairing: string): number => (pairing.includes("table") ? 20 : 0);
+
 function buildPairing(
   pairing: SizePairing,
   extra: VListPlugin<TestItem>[] = [],
@@ -686,7 +692,7 @@ for (const pairing of ["core", "table", "groups", "table + groups"] as const) {
       expect(target).not.toBeNull();
       const numbers = target.style.transform.match(/-?\d+(?:\.\d+)?px/g)!;
       const offset = parseFloat(numbers[target.style.transform.startsWith("translate3d") ? 1 : 0]!);
-      expect(f.list.getScrollPosition()).toBeCloseTo(offset, 5);
+      expect(f.list.getScrollPosition() + headerInset(pairing)).toBeCloseTo(offset, 5);
     } finally {
       f.dispose();
       clock.restore();
@@ -792,7 +798,7 @@ for (const pairing of ["core", "table", "groups", "table + groups"] as const) {
       const offset = parseFloat(
         numbers[el.style.transform.startsWith("translate3d") ? 1 : 0]!,
       );
-      expect(dest.list.getScrollPosition()).toBe(offset);
+      expect(dest.list.getScrollPosition() + headerInset(pairing)).toBe(offset);
     } finally { dest.dispose(); }
   });
 }
