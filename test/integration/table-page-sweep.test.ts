@@ -73,7 +73,9 @@ it("table: growing and replacing scrolled data refreshes visible cells", scoped(
 it("table: function rowHeight remeasurement keeps the visible row in place", scoped(scope => {
   const heights = Array(100).fill(40); const f = tableList(scope, [], heights); f.list.scrollToIndex(40);
   heights[2] = 100; expect(f.list.remeasureItem(2)).toBe(true); expect(f.list.getScrollPosition()).toBe(1660);
-  expect(f.content.querySelector<HTMLElement>('[data-id="40"]')!.style.transform).toBe("translateY(1660px)");
+  // The row keeps its screen position: its transform carries the header inset
+  // (40px, the row height), so 1660 in the scroll position is 1700 in the content (#550).
+  expect(f.content.querySelector<HTMLElement>('[data-id="40"]')!.style.transform).toBe("translateY(1700px)");
 }));
 
 it("table: unknown columns and out-of-range remeasurement are harmless", scoped(scope => {
@@ -255,20 +257,17 @@ it.serial("page table: column header stays under the page band", scoped(scope =>
   const f = doc.make([table<Row>({ columns: columns(), rowHeight: 40, headerHeight: TABLE_H })], 30);
   const header = f.container.querySelector<HTMLElement>(".vlist-table-header");
   expect(header).not.toBeNull();
-  expect(header!.style.position).toBe("sticky");
-  expect(header!.style.top).toBe("30px");
-  // header.ts writes the height, and page() later writes top on this same
-  // element. Both have to survive together.
   expect(header!.style.height).toBe(`${TABLE_H}px`);
-  // The header's own sticky box is this row group. A static group only as
-  // tall as the header carries the header off the window.
+  // The sticky box is the header's row group (#550): it rides the viewport's
+  // scroller and pins below the caller's band, which page() writes as
+  // --vlist-page-pad. The header follows the group.
   const rowgroup = header!.parentElement!;
-  expect(rowgroup.style.position).toBe("sticky");
-  expect(rowgroup.style.zIndex).toBe("6");
-  expect(rowgroup.style.height).toBe(`${TABLE_H}px`);
+  // vlist-table.css pins the row group; it reads the page band from the root.
+  expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
   expect(f.list.element.style.getPropertyValue("--vlist-page-pad")).toBe("30px");
+  expect(f.list.element.style.getPropertyValue("--vlist-table-header-height")).toBe(`${TABLE_H}px`);
   f.list.scrollToIndex(60);
-  expect(header!.style.position).toBe("sticky");
+  expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
 }));
 
 it.serial("page table groups: headers stack as band, table, group", scoped(scope => {
@@ -279,13 +278,11 @@ it.serial("page table groups: headers stack as band, table, group", scoped(scope
   ], 30);
   const header = f.container.querySelector<HTMLElement>(".vlist-table-header")!;
   const sticky = f.container.querySelector<HTMLElement>(".vlist-sticky-header")!;
-  expect(header.style.position).toBe("sticky");
-  expect(header.style.top).toBe("30px");
-  expect(header.parentElement!.style.position).toBe("sticky");
-  expect(Number(header.style.zIndex)).toBeGreaterThan(Number(sticky.style.zIndex));
+  // The header row group is the pin and follows the page band (#550); the
+  // group's sticky header stacks under it.
+  expect(header.parentElement!.classList.contains("vlist-table-header-rowgroup")).toBe(true);
   expect(sticky.style.top).toBe(`${30 + TABLE_H}px`);
   f.list.scrollToIndex(60);
-  expect(header.style.position).toBe("sticky");
   expect(sticky.style.position).toBe("sticky");
 }));
 
@@ -353,13 +350,15 @@ it.serial("page table groups: a padding function moves both headers on the next 
   ]) as VList<Row> & TableMethods<Row>;
   scope.own(list, container);
   const header = container.querySelector<HTMLElement>(".vlist-table-header")!;
+  const rowgroup = header.parentElement!;
   const sticky = container.querySelector<HTMLElement>(".vlist-sticky-header")!;
-  expect(header.style.top).toBe("12px");
-  expect(sticky.style.top).toBe(`${12 + TABLE_H}px`);
+  // The header row group follows the page band through --vlist-page-pad (#550).
+  expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
   await Promise.resolve();
+  expect(sticky.style.top).toBe(`${12 + TABLE_H}px`);
   band = 48;
   list.scrollToIndex(10);
-  expect(header.style.top).toBe("48px");
+  expect(list.element.style.getPropertyValue("--vlist-page-pad")).toBe("48px");
   expect(sticky.style.top).toBe(`${48 + TABLE_H}px`);
   expect(doc.source()).toBeGreaterThanOrEqual(0);
 }));
@@ -401,14 +400,21 @@ it.serial("page table: a pinned column stays with the header while the rest pans
   expect(root.classList.contains("vlist--table-pinned")).toBe(true);
   expect(viewport.style.overflow).toBe("");
 
+  const pinnedHeaderCell = root.querySelector<HTMLElement>(".vlist-table-header-cell--pin-left")!;
+  expect(pinnedHeaderCell.textContent).toContain("Name");
+  // Sticky, not a JS offset: the scroller pans the rest and the browser holds
+  // the pinned cell (#550).
+  expect(pinnedHeaderCell.style.position).toBe("sticky");
+  expect(pinnedHeaderCell.style.left).toBe("0px");
+  expect(root.querySelector(".vlist-table-cell--pin-left")).not.toBeNull();
+  expect(root.querySelector(".vlist-table-header-cell[data-column-key=value]")!.classList.contains("vlist-table-header-cell--pin-left")).toBe(false);
+
   viewport.scrollLeft = 50;
   viewport.dispatchEvent(new Event("scroll"));
 
-  expect(root.style.getPropertyValue("--vlist-table-pin-left")).toBe("50px");
-  expect(root.querySelector(".vlist-table-header-scroll")!.getAttribute("style")).toContain("translateX(-50px)");
-  expect(root.querySelector(".vlist-table-header-cell--pin-left")!.textContent).toContain("Name");
-  expect(root.querySelector(".vlist-table-cell--pin-left")).not.toBeNull();
-  expect(root.querySelector(".vlist-table-header-cell[data-column-key=value]")!.classList.contains("vlist-table-header-cell--pin-left")).toBe(false);
+  expect(root.style.getPropertyValue("--vlist-table-pin-left")).toBe("");
+  expect(root.querySelector(".vlist-table-header-scroll")!.getAttribute("style") ?? "").not.toContain("translateX");
+  expect(pinnedHeaderCell.style.left).toBe("0px");
 }));
 
 it.serial("page table: a horizontal wheel and Shift+wheel pan a pinned table", scoped(scope => {

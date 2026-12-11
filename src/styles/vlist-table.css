@@ -28,26 +28,29 @@
     container-type: inline-size;
 }
 
-/* Header is in flex flow — no absolute positioning needed */
+/* Header is in flex flow — no absolute positioning needed. It sits inside the
+   scrolling viewport as the sticky first row (#550), so it must not clip: an
+   overflow box here would become the scrollport its pinned cells stick to. */
 .vlist--table .vlist-table-header {
     position: static;
+    overflow: visible;
 }
 
-/* page() scrolls the window, so the column header sticks under the caller's band.
-   The header's row group is only as tall as the header, and a sticky box
-   cannot leave its parent, so the group is the pin. Its top follows the
-   band, which page() writes as --vlist-page-pad. */
-.vlist--page.vlist--table > [role="rowgroup"] {
+/* The header row rides the viewport's scroller (#550): the row group is the
+   sticky first child, so the compositor moves it with the rows and pins it.
+   Its top follows the caller's page band (--vlist-page-pad); the negative
+   bottom margin cancels the row's flow space, so the rows keep their offsets
+   and start below it through the engine's start inset. It spans the table's
+   full width, and a table narrower than its container keeps a full-width
+   header. */
+.vlist--table .vlist-table-header-rowgroup {
     position: sticky;
     top: var(--vlist-page-pad, 0px);
     z-index: 6;
     height: var(--vlist-table-header-height, auto);
-}
-
-.vlist--page.vlist--table .vlist-table-header {
-    position: sticky;
-    top: var(--vlist-page-pad, 0px);
-    z-index: 6;
+    margin-bottom: calc(-1 * var(--vlist-table-header-height, 0px));
+    width: max-content;
+    min-width: 100%;
 }
 
 /* An unpinned page table keeps the document as its horizontal scrollport.
@@ -59,15 +62,6 @@
 .vlist--page.vlist--table-pinned > .vlist-viewport {
     overflow-x: auto;
     overflow-y: visible;
-}
-
-/* The sticky header row group is only as wide as the root by default, so a
-   table wider than the root clips its header at the root's edge while the body
-   rows scroll past it on the document. Size the group to the table's full
-   width; min-width keeps a narrow table's header full width. */
-.vlist--page.vlist--table:not(.vlist--table-pinned) > [role="rowgroup"] {
-    width: max-content;
-    min-width: 100%;
 }
 
 /* =============================================================================
@@ -161,6 +155,12 @@
 /* Body cells use physical left offsets even on RTL pages. Keep the header's
    flex order aligned with those cells while preserving inherited text direction. */
 .vlist-table-header-scroll:dir(rtl) {
+    flex-direction: row-reverse;
+}
+
+/* Rows keep physical column order under RTL, as the header's scroll row does;
+   flex direction is the only thing that would reorder them. */
+.vlist-table-row:dir(rtl) {
     flex-direction: row-reverse;
 }
 
@@ -355,9 +355,8 @@
    ============================================================================= */
 
 .vlist-table-cell {
-    position: absolute;
-    top: 0;
-    bottom: 0;
+    position: relative;
+    flex: 0 0 auto;
     display: flex;
     align-items: center;
     box-sizing: border-box;
@@ -410,14 +409,6 @@
     background-color: var(--vlist-bg, #ffffff);
 }
 
-.vlist-table-header-cell--pin-left {
-    transform: translateX(var(--vlist-table-pin-left, 0px));
-}
-
-.vlist-table-header-cell--pin-right {
-    transform: translateX(var(--vlist-table-pin-right, 0px));
-}
-
 .vlist-table-header-cell--pin-left:hover,
 .vlist-table-header-cell--pin-right:hover {
     background-color: var(--vlist-bg, #ffffff);
@@ -449,14 +440,6 @@
 .vlist--scrolling .vlist-table-cell--pin-left,
 .vlist--scrolling .vlist-table-cell--pin-right {
     transition: none;
-}
-
-.vlist-table-cell--pin-left {
-    transform: translateX(var(--vlist-table-pin-left, 0px));
-}
-
-.vlist-table-cell--pin-right {
-    transform: translateX(var(--vlist-table-pin-right, 0px));
 }
 
 .vlist-table-row.vlist-item--odd .vlist-table-cell--pin-left,

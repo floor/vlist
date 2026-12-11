@@ -229,7 +229,9 @@ describe("snapshots anchor — groups()", () => {
       await legacy.list.restoreScroll(snapshot);
       await anchor.list.restoreScroll(snapshot);
       expect(legacy.list.getScrollPosition()).toBe(snapshot.scrollTop!);
-      expect(anchor.list.getScrollPosition()).toBe(offsetOf(anchor.container, 60));
+      // The table paints its rows below a 20px sticky header row (#550), so the
+      // painted offset is the engine scroll position plus that inset.
+      expect(anchor.list.getScrollPosition() + 20).toBe(offsetOf(anchor.container, 60));
       expect(anchor.list.getScrollPosition()).toBe(snapshot.scrollTop! + 50);
     } finally {
       legacy.dispose();

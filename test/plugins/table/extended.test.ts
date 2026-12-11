@@ -476,90 +476,47 @@ describe("table — column events", () => {
 // 3. Header Scroll Sync
 // =============================================================================
 
-describe("table — header scroll sync", () => {
-  it("header scrollLeft follows viewport scrollLeft on scroll", () => {
+describe("table — header rides the scroller (#550)", () => {
+  it("puts the header row inside the viewport as a sticky first child", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTrackingMockContext();
 
     plugin.setup!(ctx);
 
-    // Simulate horizontal scroll on viewport
-    Object.defineProperty(dom.viewport, "scrollLeft", {
-      value: 100,
-      configurable: true,
-    });
-
-    // Trigger onAfterScroll hook
-    plugin.hooks?.onAfterScroll?.(0, 0);
-
-    // The header scroll container uses translateX to sync
-    const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
-    expect(scrollContainer).not.toBeNull();
-    expect(scrollContainer.style.transform).toBe("translateX(-100px)");
+    const header = dom.root.querySelector(".vlist-table-header") as HTMLElement;
+    expect(header).not.toBeNull();
+    expect(header.closest(".vlist-viewport")).toBe(dom.viewport);
+    const rowgroup = header.parentElement as HTMLElement;
+    expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
 
     cleanup();
   });
 
-  it("header stays synced after multiple scroll events", () => {
+  it("writes no transform on the header scroll container when the viewport scrolls", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTrackingMockContext();
 
     plugin.setup!(ctx);
 
     const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
-
-    // First scroll
-    Object.defineProperty(dom.viewport, "scrollLeft", {
-      value: 50,
-      configurable: true,
-    });
+    Object.defineProperty(dom.viewport, "scrollLeft", { value: 120, configurable: true });
     plugin.hooks?.onAfterScroll?.(0, 0);
-    expect(scrollContainer.style.transform).toBe("translateX(-50px)");
 
-    // Second scroll
-    Object.defineProperty(dom.viewport, "scrollLeft", {
-      value: 200,
-      configurable: true,
-    });
-    plugin.hooks?.onAfterScroll?.(0, 0);
-    expect(scrollContainer.style.transform).toBe("translateX(-200px)");
-
-    // Scroll back to 0
-    Object.defineProperty(dom.viewport, "scrollLeft", {
-      value: 0,
-      configurable: true,
-    });
-    plugin.hooks?.onAfterScroll?.(0, 0);
-    expect(scrollContainer.style.transform).toBe("translateX(0px)");
+    // Nothing the main thread writes moves the header: the scroller does.
+    expect(scrollContainer.style.transform).toBe("");
 
     cleanup();
   });
 
-  it("header sync stops after destroy", () => {
+  it("removes the header with the plugin on destroy", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, destroyHandlers, cleanup } = createTrackingMockContext();
 
     plugin.setup!(ctx);
 
-    // Sync works before destroy
-    Object.defineProperty(dom.viewport, "scrollLeft", {
-      value: 75,
-      configurable: true,
-    });
-    plugin.hooks?.onAfterScroll?.(0, 0);
+    for (const handler of destroyHandlers) handler();
 
-    const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
-    expect(scrollContainer.style.transform).toBe("translateX(-75px)");
-
-    // Run destroy handlers
-    for (const handler of destroyHandlers) {
-      handler();
-    }
-
-    // After destroy, the header is removed from DOM
-    const scrollContainerAfter = dom.root.querySelector(".vlist-table-header-scroll");
-    expect(scrollContainerAfter).toBeNull();
-
+    expect(dom.root.querySelector(".vlist-table-header-scroll")).toBeNull();
     cleanup();
   });
 });

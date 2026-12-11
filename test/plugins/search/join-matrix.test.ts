@@ -4803,6 +4803,9 @@ const FIRST_MATCH: Record<"plain" | "table", { events: string[]; scroll: number 
       "match:20",
       "change:1"
     ],
-    "scroll": 72
+    // The table's sticky header row is 32px of start inset (#550): the content
+    // is shifted down by it, so revealing the same row at the same screen
+    // position scrolls 32px further than the plain list.
+    "scroll": 104
   }
 };

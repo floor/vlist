@@ -291,20 +291,32 @@ try {
       await page.evaluate(()=>{const v=document.querySelector('.vlist-viewport');v.dispatchEvent(new WheelEvent('wheel',{deltaX:30,deltaY:-60,bubbles:true,cancelable:true}));});await wait(50);
       const cross = await page.$eval('.vlist-viewport',el=>el.scrollLeft);
       assert(cross>0,'table diagonal wheel preserves cross component');
-      assert.equal(await page.$eval('.vlist-table-header-scroll',el=>el.style.transform),`translateX(${-cross}px)`,'table header sync');
+      // The header rides the scroller now (#550): no transform, and its cells
+      // sit over the body columns after the cross scroll.
+      const align = await page.evaluate(()=>{
+        const h=[...document.querySelectorAll('.vlist-table-header-cell')].map(c=>c.getBoundingClientRect().left);
+        const b=[...document.querySelectorAll('.vlist-table-row .vlist-table-cell')].slice(0,h.length).map(c=>c.getBoundingClientRect().left);
+        return {header:h,body:b,transform:document.querySelector('.vlist-table-header-scroll').style.transform};
+      });
+      assert.equal(align.transform,'','table header writes no transform');
+      align.header.forEach((x,i)=>assert(Math.abs(x-align.body[i])<=1,`table header sync: cell ${i} header ${x} body ${align.body[i]}`));
       const logical = await read();
       const origin = await page.$eval('.vlist-viewport',el=>{const r=el.getBoundingClientRect();return{x:r.x+260,y:r.y+180,id:3}});
       await touch('touchStart',[origin]);
       for(let step=1;step<=6;step++) { await touch('touchMove',[{...origin,x:origin.x-step*10}]);await wait(16); }
       await touch('touchEnd',[]);await wait(100);
       assert.equal(await read(),logical,'table cross-axis touch does not move the logical axis');
-      // Read both values in one turn: native momentum can advance between CDP calls.
-      const after = await page.evaluate(() => ({
-        offset: document.querySelector('.vlist-viewport').scrollLeft,
-        transform: document.querySelector('.vlist-table-header-scroll').style.transform,
-      }));
+      // Read everything in one turn: native momentum can advance between CDP calls.
+      const after = await page.evaluate(() => {
+        const h=[...document.querySelectorAll('.vlist-table-header-cell')].map(c=>c.getBoundingClientRect().left);
+        const b=[...document.querySelectorAll('.vlist-table-row .vlist-table-cell')].slice(0,h.length).map(c=>c.getBoundingClientRect().left);
+        return { offset: document.querySelector('.vlist-viewport').scrollLeft,
+          transform: document.querySelector('.vlist-table-header-scroll').style.transform, header:h, body:b };
+      });
       assert(after.offset>cross,'table real native cross-axis touch');
-      assert.equal(after.transform,`translateX(${-after.offset}px)`,'table header follows native touch');
+      // The header rides the scroller (#550): its cells stay over the body columns.
+      assert.equal(after.transform,'','table header writes no transform');
+      after.header.forEach((x,i)=>assert(Math.abs(x-after.body[i])<=1,`table header follows native touch: cell ${i} header ${x} body ${after.body[i]}`));
     }
     console.log(`PASS ${axis}/${plugin||'base'}: focus clipping, real link drag, logical navigation, viewport extent`);
     await page.close();

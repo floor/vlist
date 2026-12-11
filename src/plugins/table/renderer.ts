@@ -180,6 +180,10 @@ export const createTableRenderer = <T extends VListItem = VListItem>(
   // RFC-012: absolute row offsets are shifted into the content element by
   // subtracting baseOffset. Returns 0 in native mode (transforms unchanged).
   getBaseOffset: () => number = () => 0,
+  // The engine's main-axis start padding, which carries the table header's
+  // inset: the rows are drawn that far down so the sticky header row above
+  // them owns the first pixels of the scroll area (#550).
+  getStartPadding: () => number = () => 0,
 ): TableRendererInstance<T> => {
   const pool = createElementPool();
   const rendered = new Map<number, TrackedRow>();
@@ -357,7 +361,7 @@ export const createTableRenderer = <T extends VListItem = VListItem>(
   ): TrackedRow => {
     const element = pool.acquire();
     const height = sc.getSize(index);
-    const offset = sc.getOffset(index) - origin;
+    const offset = sc.getOffset(index) - origin + getStartPadding();
     const tracked: TrackedRow = {
       element,
       index,
@@ -396,7 +400,7 @@ export const createTableRenderer = <T extends VListItem = VListItem>(
         const align = col.def.align;
         cell.className =
           align === "center" || align === "right" ? `${cellClass} ${cellClass}--${align}` : cellClass;
-        cell.style.cssText = `left:${col.offset}px;width:${col.width}px`;
+        cell.style.width = `${col.width}px`;
         cell.setAttribute("role", "gridcell");
         cell.setAttribute("aria-colindex", String(i + 1));
         element.appendChild(cell);
@@ -508,7 +512,7 @@ export const createTableRenderer = <T extends VListItem = VListItem>(
         }
 
         // Position and height update (only when changed)
-        const offset = sc.getOffset(i) - origin;
+        const offset = sc.getOffset(i) - origin + getStartPadding();
         if (existing.lastOffset !== offset) {
           existing.lastOffset = offset;
           existing.element.style.transform = `translateY(${offset}px)`;
@@ -609,7 +613,6 @@ export const createTableRenderer = <T extends VListItem = VListItem>(
         for (let i = 0; i < cells.length && i < cols.length; i++) {
           const cell = cells[i] as HTMLElement;
           const col = cols[i]!;
-          cell.style.left = `${col.offset}px`;
           cell.style.width = `${col.width}px`;
         }
       }

@@ -265,6 +265,17 @@ export interface VListPlugin<T extends VListItem = VListItem, M = {}> {
   readonly conflicts?: readonly string[];
 
   /**
+   * @internal Main-axis space this plugin owns before the first item, in pixels.
+   *
+   * The engine folds it into the content size and the render offset, so item
+   * offsets, the visible range, the maximum scroll and `scrollToIndex` all
+   * account for it. `table()` uses it for the header row it scrolls inside the
+   * viewport: rows start below the header, and the content is that much taller.
+   * Not part of the documented plugin surface.
+   */
+  readonly startInset?: number;
+
+  /**
    * Cold path: reject a list configuration this plugin cannot support.
    *
    * Runs before setup and outside its catch, so throwing here reaches the

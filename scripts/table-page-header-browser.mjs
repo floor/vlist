@@ -122,7 +122,9 @@ try {
   await settle(page);
   probe=await page.evaluate(()=>window.probe());
   assert.equal(probe.viewportScrollLeft,120,`LTR unpin: the pinned page table scrolls its viewport, scrollLeft is ${probe.viewportScrollLeft}`);
-  assert(near(probe.transform.indexOf('translateX')>=0?transformX(probe.transform):0,-120),`LTR unpin: the pinned header follows the viewport, transform ${JSON.stringify(probe.transform)}`);
+  // The header rides the scroller now (#550): no transform, and its cells sit
+  // over the body columns after the viewport scrolled.
+  assert.equal(probe.transform,'',`LTR unpin: the header writes no transform, got ${JSON.stringify(probe.transform)}`);
   probe.cells.forEach((cell,i)=>assert(near(cell.left,probe.bodies[i].left),`LTR unpin: while pinned, header cell ${i} (${cell.key}) sits over its body column: header left ${cell.left}, body left ${probe.bodies[i].left}`));
   await page.evaluate(()=>window.list.setColumnPin('name',null));
   await settle(page);
@@ -130,7 +132,7 @@ try {
   assert.equal(probe.pinned,false,'LTR unpin: unpinning the last column leaves pinned mode');
   assert(near(probe.scrollX,120),`LTR unpin: the scroll moves back to the document, window.scrollX is ${probe.scrollX}, wanted 120`);
   assert.equal(probe.viewportScrollLeft,0,`LTR unpin: the viewport scroll is cleared, scrollLeft is ${probe.viewportScrollLeft}`);
-  assert(near(transformX(probe.transform),0),`LTR unpin: the header keeps a stale translateX after unpinning: transform ${JSON.stringify(probe.transform)}`);
+  assert.equal(probe.transform,'',`LTR unpin: no stale transform after unpinning: transform ${JSON.stringify(probe.transform)}`);
   probe.cells.forEach((cell,i)=>assert(near(cell.left,probe.bodies[i].left),`LTR unpin: after unpinning, header cell ${i} (${cell.key}) must sit over its body column: header left ${cell.left}, body left ${probe.bodies[i].left}`));
   console.log('PASS LTR unpin: the header follows the scroll back to the document',JSON.stringify({scrollX:probe.scrollX,viewportScrollLeft:probe.viewportScrollLeft,transform:probe.transform}));
   await page.close();
