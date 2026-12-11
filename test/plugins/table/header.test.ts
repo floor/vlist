@@ -67,17 +67,16 @@ function createResolvedLayout(columns: TableColumn<TestItem>[], containerWidth =
 // =============================================================================
 
 describe("createTableHeader - DOM setup", () => {
-  it("inserts the header row group as the viewport's first child, sticky at its top", () => {
+  it("inserts the header row group as the viewport's first child", () => {
     const { root, viewport } = createTestDOM();
     createTableHeader(root, viewport, 40, "vlist", mock());
 
     const rowgroup = viewport.firstChild as HTMLElement;
     expect(rowgroup.getAttribute("role")).toBe("rowgroup");
-    // The scroller moves the header row with the body, and the browser pins it.
-    expect(rowgroup.style.position).toBe("sticky");
-    expect(rowgroup.style.top).toBe("var(--vlist-page-pad, 0px)");
-    expect(rowgroup.style.height).toBe("40px");
-    expect(rowgroup.style.marginBottom).toBe("-40px");
+    // The scroller moves the header row with the body and the browser pins it;
+    // vlist-table.css styles the row group from --vlist-table-header-height.
+    expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
+    expect(rowgroup.getAttribute("style")).toBeNull();
   });
 
   it("should create header row element with correct ARIA", () => {
@@ -103,15 +102,15 @@ describe("createTableHeader - DOM setup", () => {
     expect(scrollContainer.getAttribute("role")).toBe("presentation");
   });
 
-  it("sizes the sticky row group to the header height (#550)", () => {
+  it("writes no inline row-group styles; the stylesheet sizes it (#550)", () => {
     const { root, viewport } = createTestDOM();
     createTableHeader(root, viewport, 48, "vlist", mock());
 
     const rowgroup = viewport.firstChild as HTMLElement;
-    expect(rowgroup.style.height).toBe("48px");
-    // The negative margin cancels the row's flow space: the rows keep their
-    // offsets and start below the header through the engine's start inset.
-    expect(rowgroup.style.marginBottom).toBe("-48px");
+    // .vlist-table-header-rowgroup in vlist-table.css reads the height that
+    // plugin.ts writes as --vlist-table-header-height on the root.
+    expect(rowgroup.getAttribute("style")).toBeNull();
+    expect(rowgroup.style.position).toBe("");
   });
 
   it("should use custom class prefix", () => {

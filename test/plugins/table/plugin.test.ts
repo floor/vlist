@@ -1261,7 +1261,7 @@ describe("table - Integration", () => {
     // needs no hook and writes no transform.
     const header = dom.root.querySelector(".vlist-table-header") as HTMLElement;
     expect(header.closest(".vlist-viewport")).toBe(dom.viewport);
-    expect((header.parentElement as HTMLElement).style.position).toBe("sticky");
+    expect((header.parentElement as HTMLElement).classList.contains("vlist-table-header-rowgroup")).toBe(true);
 
     Object.defineProperty(dom.viewport, "scrollLeft", { value: 50, configurable: true });
     plugin.hooks?.onAfterScroll?.(0, 0);

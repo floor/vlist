@@ -36,17 +36,22 @@
     overflow: visible;
 }
 
-/* The header row spans the table's full width, and a table narrower than its
-   container keeps a full-width header. */
+/* The header row rides the viewport's scroller (#550): the row group is the
+   sticky first child, so the compositor moves it with the rows and pins it.
+   Its top follows the caller's page band (--vlist-page-pad); the negative
+   bottom margin cancels the row's flow space, so the rows keep their offsets
+   and start below it through the engine's start inset. It spans the table's
+   full width, and a table narrower than its container keeps a full-width
+   header. */
 .vlist--table .vlist-table-header-rowgroup {
+    position: sticky;
+    top: var(--vlist-page-pad, 0px);
+    z-index: 6;
+    height: var(--vlist-table-header-height, auto);
+    margin-bottom: calc(-1 * var(--vlist-table-header-height, 0px));
     width: max-content;
     min-width: 100%;
 }
-
-/* page() scrolls the window, so the column header sticks under the caller's
-   band. The header's row group is the sticky box; its top follows the band,
-   which page() writes as --vlist-page-pad. header.ts gives the group that same
-   top inline for every mode; page mode only moves the band it follows. */
 
 /* An unpinned page table keeps the document as its horizontal scrollport.
    A pinned one scrolls the viewport, and only while a column is pinned. */

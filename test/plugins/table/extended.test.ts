@@ -487,8 +487,7 @@ describe("table — header rides the scroller (#550)", () => {
     expect(header).not.toBeNull();
     expect(header.closest(".vlist-viewport")).toBe(dom.viewport);
     const rowgroup = header.parentElement as HTMLElement;
-    expect(rowgroup.style.position).toBe("sticky");
-    expect(rowgroup.style.top).toBe("var(--vlist-page-pad, 0px)");
+    expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
 
     cleanup();
   });

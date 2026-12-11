@@ -59,18 +59,10 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   element.appendChild(scrollContainer);
 
   rowgroup.appendChild(element);
-  // The header row is the viewport's first child and sticks to its top: the
-  // scroller moves it horizontally with the rows and pins it vertically, so no
-  // scroll handler writes its position (#550). The rowgroup is the sticky box;
-  // its negative bottom margin cancels the row's flow space, so the rows keep
-  // their offsets and start below it through the engine's start inset.
+  // The header row is the viewport's first child and sticks to its top (#550):
+  // the scroller moves it horizontally with the rows and pins it vertically.
+  // The sticky box is styled in vlist-table.css from --vlist-table-header-height.
   rowgroup.className = `${classPrefix}-table-header-rowgroup`;
-  rowgroup.style.position = "sticky";
-  // page() writes --vlist-page-pad as the caller's band; without page it is unset.
-  rowgroup.style.top = "var(--vlist-page-pad, 0px)";
-  rowgroup.style.zIndex = "6";
-  rowgroup.style.height = `${headerHeight}px`;
-  rowgroup.style.marginBottom = `-${headerHeight}px`;
   viewport.insertBefore(rowgroup, viewport.firstChild);
 
   const cells = scrollContainer.children as unknown as ArrayLike<

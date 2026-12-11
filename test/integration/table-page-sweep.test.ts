@@ -262,13 +262,12 @@ it.serial("page table: column header stays under the page band", scoped(scope =>
   // scroller and pins below the caller's band, which page() writes as
   // --vlist-page-pad. The header follows the group.
   const rowgroup = header!.parentElement!;
-  expect(rowgroup.style.position).toBe("sticky");
-  expect(rowgroup.style.top).toBe("var(--vlist-page-pad, 0px)");
-  expect(rowgroup.style.zIndex).toBe("6");
-  expect(rowgroup.style.height).toBe(`${TABLE_H}px`);
+  // vlist-table.css pins the row group; it reads the page band from the root.
+  expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
   expect(f.list.element.style.getPropertyValue("--vlist-page-pad")).toBe("30px");
+  expect(f.list.element.style.getPropertyValue("--vlist-table-header-height")).toBe(`${TABLE_H}px`);
   f.list.scrollToIndex(60);
-  expect(rowgroup.style.position).toBe("sticky");
+  expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
 }));
 
 it.serial("page table groups: headers stack as band, table, group", scoped(scope => {
@@ -281,12 +280,9 @@ it.serial("page table groups: headers stack as band, table, group", scoped(scope
   const sticky = f.container.querySelector<HTMLElement>(".vlist-sticky-header")!;
   // The header row group is the pin and follows the page band (#550); the
   // group's sticky header stacks under it.
-  expect(header.parentElement!.style.position).toBe("sticky");
-  expect(header.parentElement!.style.top).toBe("var(--vlist-page-pad, 0px)");
-  expect(Number(header.parentElement!.style.zIndex)).toBeGreaterThan(Number(sticky.style.zIndex));
+  expect(header.parentElement!.classList.contains("vlist-table-header-rowgroup")).toBe(true);
   expect(sticky.style.top).toBe(`${30 + TABLE_H}px`);
   f.list.scrollToIndex(60);
-  expect(header.parentElement!.style.position).toBe("sticky");
   expect(sticky.style.position).toBe("sticky");
 }));
 
@@ -357,7 +353,7 @@ it.serial("page table groups: a padding function moves both headers on the next 
   const rowgroup = header.parentElement!;
   const sticky = container.querySelector<HTMLElement>(".vlist-sticky-header")!;
   // The header row group follows the page band through --vlist-page-pad (#550).
-  expect(rowgroup.style.top).toBe("var(--vlist-page-pad, 0px)");
+  expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
   await Promise.resolve();
   expect(sticky.style.top).toBe(`${12 + TABLE_H}px`);
   band = 48;
