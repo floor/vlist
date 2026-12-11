@@ -2,7 +2,7 @@
 
 The virtual list library for every framework. Ultra efficient, batteries-included, and accessible with composable plugins.
 
-**v3.9.0** — `scroll.mode` on the one `vlist` entry: the default, `"auto"`, scrolls natively and hands a list past the browser's size limit to synthetic input, which draws its own scrollbar. Vue, Svelte, Solid and React entries in the package itself (`vlist/vue`, `vlist/svelte`, `vlist/solid`, `vlist/react`), feature-first and tree-shaken like the vanilla builder; the separate adapter packages are deprecated. See the [changelog](https://github.com/floor/vlist/blob/main/CHANGELOG.md).
+**v3.9.1** — `scroll.mode` on the one `vlist` entry: the default, `"auto"`, scrolls natively and hands a list past the browser's size limit to synthetic input, which draws its own scrollbar. Vue, Svelte, Solid and React entries in the package itself (`vlist/vue`, `vlist/svelte`, `vlist/solid`, `vlist/react`), feature-first and tree-shaken like the vanilla builder; the separate adapter packages are deprecated. See the [changelog](https://github.com/floor/vlist/blob/main/CHANGELOG.md).
 
 [![npm version](https://img.shields.io/npm/v/vlist.svg)](https://www.npmjs.com/package/vlist)
 [![bundle size](https://img.shields.io/bundlephobia/minzip/vlist)](https://bundlephobia.com/package/vlist)
@@ -11,7 +11,7 @@ The virtual list library for every framework. Ultra efficient, batteries-include
 
 - **Accessible** — `a11y()` or a selection mode adds WAI-ARIA, 2D keyboard navigation, focus recovery, screen-reader DOM ordering
 - **Zero dependencies** — framework-agnostic core, with Vue, Svelte, Solid and React entries in the same package
-- **10.4 KB gzipped** — composable plugins with perfect tree-shaking (Bundlephobia's badge measures the root entry with every plugin at once)
+- **10.5 KB gzipped** — composable plugins with perfect tree-shaking (Bundlephobia's badge measures the root entry with every plugin at once)
 - **Constant memory** — ~0.1 MB overhead at any scale, from 10K to 1M+ items
 - **Axis-neutral** — vertical and horizontal scrolling through a single code path, all plugins work in both orientations
 
@@ -131,40 +131,40 @@ The touch-only `.vlist-item--touch-sort` class suppresses selection and callouts
 
 | Entry / export | Minified | Gzipped |
 |---|---:|---:|
-| **Base (`vlist`)** | 27.2 KB | 10.4 KB |
-| `vlist/synthetic` (deprecated) | 34.1 KB | 13.0 KB |
-| `vlist/native` (alias) | 27.2 KB | 10.4 KB |
-| `a11y()` | 32.5 KB | 12.4 KB |
+| **Base (`vlist`)** | 27.2 KB | 10.5 KB |
+| `vlist/synthetic` (deprecated) | 34.1 KB | 13.1 KB |
+| `vlist/native` (alias) | 27.2 KB | 10.5 KB |
+| `a11y()` | 32.6 KB | 12.4 KB |
 | `selection()` | 37.6 KB | 13.9 KB |
 | `data()` | 41.0 KB | 15.3 KB |
-| `scrollbar()` | 36.0 KB | 13.5 KB |
-| `sortable()` | 38.8 KB | 14.0 KB |
-| `groups()` | 43.8 KB | 16.1 KB |
+| `scrollbar()` | 36.1 KB | 13.5 KB |
+| `sortable()` | 38.9 KB | 14.1 KB |
+| `groups()` | 43.9 KB | 16.2 KB |
 | `page()` | 30.3 KB | 11.5 KB |
-| `snapshots()` | 30.8 KB | 11.7 KB |
-| `transition()` | 33.9 KB | 12.4 KB |
-| `autosize()` | 33.1 KB | 12.5 KB |
-| `grid()` | 35.2 KB | 13.2 KB |
-| `table()` | 45.6 KB | 16.7 KB |
-| `table()` + `columnPin()` | 51.8 KB | 18.7 KB |
-| `table()` + `columnReorder()` | 52.6 KB | 19.0 KB |
-| `table()` + `rowAttributes()` | 46.7 KB | 17.2 KB |
-| `table()` + `cellAttributes()` | 47.5 KB | 17.4 KB |
-| `masonry()` | 39.9 KB | 15.0 KB |
+| `snapshots()` | 30.9 KB | 11.7 KB |
+| `transition()` | 34.0 KB | 12.4 KB |
+| `autosize()` | 33.2 KB | 12.5 KB |
+| `grid()` | 35.3 KB | 13.3 KB |
+| `table()` | 45.0 KB | 16.6 KB |
+| `table()` + `columnPin()` | 50.8 KB | 18.5 KB |
+| `table()` + `columnReorder()` | 52.1 KB | 18.8 KB |
+| `table()` + `rowAttributes()` | 46.2 KB | 17.0 KB |
+| `table()` + `cellAttributes()` | 46.9 KB | 17.3 KB |
+| `masonry()` | 40.0 KB | 15.1 KB |
 | `tree()` | 43.5 KB | 15.8 KB |
 | `search()` | 37.2 KB | 14.3 KB |
-| `carousel()` | 43.4 KB | 16.0 KB |
-| `vlist/synthetic` + `carousel()` | 49.5 KB | 18.3 KB |
-| `vlist/synthetic` + `sortable()` | 45.7 KB | 16.7 KB |
+| `carousel()` | 43.5 KB | 16.0 KB |
+| `vlist/synthetic` + `carousel()` | 49.6 KB | 18.3 KB |
+| `vlist/synthetic` + `sortable()` | 45.8 KB | 16.7 KB |
 | `vlist/vue` `useVList` | 27.6 KB | 10.6 KB |
 | `vlist/svelte` `vlist` | 27.4 KB | 10.5 KB |
 | `vlist/solid` `createVList` | 27.5 KB | 10.6 KB |
-| `vlist/react` `useVList` | 27.6 KB | 10.6 KB |
+| `vlist/react` `useVList` | 27.7 KB | 10.6 KB |
 | `vlist/react` + `grid()` | 35.7 KB | 13.4 KB |
 
-Sizes are tree-shaken totals from `bun run size`, not additive plugin costs. Plugin rows include the native default factory plus that plugin; framework rows add the entry, with the framework itself external. The base is **10,678 bytes gzipped**, within the 10.6 KB budget (10,844 bytes). `bun run size` fails if a scenario fails to build, an unused plugin leaks into a bundle, or any published size exceeds its gzip budget. Synthetic input is **13,347 bytes** before plugins; with `scroll.mode`, a `vlist` list downloads the driver and its scrollbar as `synthetic-driver.js` (6.2 KB gzipped) only when it goes synthetic. The alias row measures the same source factory; the distributed alias re-exports it without duplicating the implementation.
+Sizes are tree-shaken totals from `bun run size`, not additive plugin costs. Plugin rows include the native default factory plus that plugin; framework rows add the entry, with the framework itself external. The base is **10,703 bytes gzipped**, within the 10.6 KB budget (10,844 bytes). `bun run size` fails if a scenario fails to build, an unused plugin leaks into a bundle, or any published size exceeds its gzip budget. Synthetic input is **13,366 bytes** before plugins; with `scroll.mode`, a `vlist` list downloads the driver and its scrollbar as `synthetic-driver.js` (6.2 KB gzipped) only when it goes synthetic. The alias row measures the same source factory; the distributed alias re-exports it without duplicating the implementation.
 
-Bundlephobia's badge measures the package's root entry, which re-exports every plugin, minified and gzipped as one bundle. With a tree-shaking bundler, an app that imports named exports from `vlist` bundles the base (**10.4 KB gzipped**) and the features it uses; the table's rows are each a combined size, not amounts to add up.
+Bundlephobia's badge measures the package's root entry, which re-exports every plugin, minified and gzipped as one bundle. With a tree-shaking bundler, an app that imports named exports from `vlist` bundles the base (**10.5 KB gzipped**) and the features it uses; the table's rows are each a combined size, not amounts to add up.
 
 `table()`'s `estimatedRowHeight` is deprecated in 3.3.0 and will be removed in 4.0
 (#345). It remains accepted but does not size or measure rows; non-production

@@ -11,6 +11,18 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+## [3.9.1] - 2026-12-11
+
+A table's header and pinned columns now move with the scroll itself, so they no longer trail the rows or jiggle during a fast horizontal scroll.
+
+Who is affected: lists using `table()`, especially with pinned columns or on a slow or remote display.
+
+### Fixed
+
+- `table()`: the header row and pinned cells are positioned by the scroller (`position: sticky`) instead of a scroll listener. The header trailed the rows by one frame of scroll (34 px at 2000 px/s in Chromium); it now stays aligned in every frame, in native and synthetic scroll modes (#550).
+- `table()` with `padding`: the top padding now sits between the header and the first row. Before, it was counted in the scroll height but no row moved down by it.
+- Sizes: `table()` is 16981 bytes gzipped (was 17137); other bundles grow by 17 to 28 bytes, and `sortable()` by 82, for the shared-core change.
+
 ## [3.9.0] - 2026-12-11
 
 Tables can decorate each cell with classes and attributes through an opt-in feature.
@@ -2444,7 +2456,8 @@ See [docs/migration.md](docs/migration.md) for the full v1 → v2 migration guid
 
 - **selection**: Implement ARIA multi-select keyboard model with configurable shiftArrowToggle
 
-[Unreleased]: https://github.com/floor/vlist/compare/v3.9.0...HEAD
+[Unreleased]: https://github.com/floor/vlist/compare/v3.9.1...HEAD
+[3.9.1]: https://github.com/floor/vlist/compare/v3.9.0...v3.9.1
 [3.9.0]: https://github.com/floor/vlist/compare/v3.8.13...v3.9.0
 [3.8.13]: https://github.com/floor/vlist/compare/v3.8.12...v3.8.13
 [3.8.12]: https://github.com/floor/vlist/compare/v3.8.11...v3.8.12
