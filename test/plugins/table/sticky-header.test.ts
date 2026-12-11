@@ -61,7 +61,10 @@ const columns: TableColumn<RowItem>[] = [
   { key: "D", label: "D", width: 120 },
 ];
 
-const makeList = (pins: Record<string, "left" | "right">): VList<RowItem> => {
+const makeList = (
+  pins: Record<string, "left" | "right">,
+  options: { padding?: number | [number, number] | [number, number, number, number] } = {},
+): VList<RowItem> => {
   const container = document.createElement("div");
   document.body.appendChild(container);
   return createVList<RowItem>(
@@ -75,6 +78,7 @@ const makeList = (pins: Record<string, "left" | "right">): VList<RowItem> => {
         D: `d${id}`,
       })),
       item: { height: 30, template: (item) => `<span>${item.A}</span>` },
+      ...(options.padding === undefined ? {} : { padding: options.padding }),
     },
     [
       table<RowItem>({
@@ -131,6 +135,18 @@ describe("#550 — the scroller moves the header (no JS scroll sync)", () => {
     // The custom properties carried the JS offsets; nothing writes them now.
     expect(list.element.style.getPropertyValue("--vlist-table-pin-left")).toBe("");
     expect(list.element.style.getPropertyValue("--vlist-table-pin-right")).toBe("");
+    list.destroy();
+  });
+
+  it("keeps the caller's padding below the header and in the scroll range", () => {
+    // padding top 12 used to be ignored by the table renderer; the engine
+    // folds it into the same start inset as the header now (#550).
+    const list = makeList({}, { padding: [12, 0, 0, 0] });
+    const content = list.element.querySelector<HTMLElement>(".vlist-content")!;
+    const row = list.element.querySelector<HTMLElement>(".vlist-table-row")!;
+
+    expect(row.style.transform).toBe("translateY(42px)"); // 30 header + 12 padding
+    expect(content.style.height).toBe(`${20 * 30 + 30 + 12}px`);
     list.destroy();
   });
 
