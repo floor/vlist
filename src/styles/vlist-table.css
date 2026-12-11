@@ -28,27 +28,25 @@
     container-type: inline-size;
 }
 
-/* Header is in flex flow — no absolute positioning needed */
+/* Header is in flex flow — no absolute positioning needed. It sits inside the
+   scrolling viewport as the sticky first row (#550), so it must not clip: an
+   overflow box here would become the scrollport its pinned cells stick to. */
 .vlist--table .vlist-table-header {
     position: static;
+    overflow: visible;
 }
 
-/* page() scrolls the window, so the column header sticks under the caller's band.
-   The header's row group is only as tall as the header, and a sticky box
-   cannot leave its parent, so the group is the pin. Its top follows the
-   band, which page() writes as --vlist-page-pad. */
-.vlist--page.vlist--table > [role="rowgroup"] {
-    position: sticky;
-    top: var(--vlist-page-pad, 0px);
-    z-index: 6;
-    height: var(--vlist-table-header-height, auto);
+/* The header row spans the table's full width, and a table narrower than its
+   container keeps a full-width header. */
+.vlist--table .vlist-table-header-rowgroup {
+    width: max-content;
+    min-width: 100%;
 }
 
-.vlist--page.vlist--table .vlist-table-header {
-    position: sticky;
-    top: var(--vlist-page-pad, 0px);
-    z-index: 6;
-}
+/* page() scrolls the window, so the column header sticks under the caller's
+   band. The header's row group is the sticky box; its top follows the band,
+   which page() writes as --vlist-page-pad. header.ts gives the group that same
+   top inline for every mode; page mode only moves the band it follows. */
 
 /* An unpinned page table keeps the document as its horizontal scrollport.
    A pinned one scrolls the viewport, and only while a column is pinned. */
@@ -59,15 +57,6 @@
 .vlist--page.vlist--table-pinned > .vlist-viewport {
     overflow-x: auto;
     overflow-y: visible;
-}
-
-/* The sticky header row group is only as wide as the root by default, so a
-   table wider than the root clips its header at the root's edge while the body
-   rows scroll past it on the document. Size the group to the table's full
-   width; min-width keeps a narrow table's header full width. */
-.vlist--page.vlist--table:not(.vlist--table-pinned) > [role="rowgroup"] {
-    width: max-content;
-    min-width: 100%;
 }
 
 /* =============================================================================

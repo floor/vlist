@@ -159,7 +159,6 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     currentLayout = layout;
     const columns = layout.columns;
     scrollContainer.style.width = `${layout.totalWidth}px`;
-    rowgroup.style.width = `${layout.totalWidth}px`;
     for (let i = 0; i < cells.length && i < columns.length; i++) {
       cells[i]!.style.width = `${columns[i]!.width}px`;
     }
