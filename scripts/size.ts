@@ -196,20 +196,26 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // measured + 1%, decided by the lead/orchestrator and recorded in the pull
   // request.
   a11y: kb(12.51),
-  selection: kb(13.91),
+  // #550 core inset: measured 14261 B gzipped. +1% is 14403.61, so the pin is
+  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  selection: kb(14.067),
   data: kb(15.45),
   scrollbar: kb(13.53),
   sortable: kb(14.26),
-  // Measured 16525 B gzipped on this branch. The pin is that
-  // measurement plus 10 B. kb(16.148) floors to 16535.
-  groups: kb(16.148),
-  page: kb(11.53),
+  // #550 core inset: measured 16549 B gzipped. +1% is 16714.49, so the pin is
+  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  groups: kb(16.324),
+  // #550 core inset: measured 11824 B gzipped. +1% is 11942.24, so the pin is
+  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  page: kb(11.664),
   snapshots: kb(11.75),
   transition: kb(12.61),
-  // CI run 46024672728 measured 12789 B gzipped. The pin is that
-  // measurement plus 10 B. kb(12.4991) floors to 12799.
-  autosize: kb(12.4991),
-  grid: kb(13.24),
+  // #550 core inset: measured 12814 B gzipped. +1% is 12942.14, so the pin is
+  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  autosize: kb(12.64),
+  // #550 core inset: measured 13571 B gzipped. +1% is 13706.71, so the pin is
+  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  grid: kb(13.386),
   table: kb(16.77),
   // Measured 18957 gzipped on this branch. +1% is 19147, so the pin is the
   // smallest kb() value at or above it. Plain table is still over its own
@@ -226,15 +232,17 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   "table + cellAttributes": kb(17.52),
   masonry: kb(15.08),
   tree: kb(15.94),
-  // Measured 14614 B gzipped on this branch. The pin is that
-  // measurement plus 10 B. kb(14.282) floors to 14624.
-  search: kb(14.282),
+  // #550 core inset: measured 14636 B gzipped. +1% is 14782.36, so the pin is
+  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  search: kb(14.437),
   carousel: kb(16.15),
   vue: kb(10.77),
   svelte: kb(10.67),
   solid: kb(10.73),
   react: kb(10.78),
-  "react + grid": kb(13.44),
+  // #550 core inset: measured 13763 B gzipped. +1% is 13900.63, so the pin is
+  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  "react + grid": kb(13.576),
 };
 
 export interface SizeGateInput {
