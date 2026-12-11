@@ -94,7 +94,8 @@ function resolveConfig<T extends VListItem>(
   // scrolls inside the viewport and its rows start below it. The inset is
   // folded into the start padding and into the content size, so item offsets,
   // the visible range, the maximum scroll and scrollToIndex all account for it.
-  const startInset = plugins.reduce((sum, plugin) => sum + (plugin.startInset ?? 0), 0);
+  let startInset = 0;
+  for (const plugin of plugins) startInset += plugin.startInset ?? 0;
   return {
     axis,
     hasCrossAxis: axis.cross !== undefined,
