@@ -13,13 +13,11 @@ on:
     types: [submitted]
   pull_request_review_comment:
     types: [created]
-  schedule:
-    - cron: "0 * * * *"
   workflow_dispatch: {}
 
 permissions: {}
 
-# One group per issue or pull request. Sweeps share a group so they cannot overlap.
+# One group per issue or pull request. A manual backfill shares one group.
 concurrency:
   group: "contributions-${{ github.event.issue.number || github.event.pull_request.number || 'sweep' }}"
   cancel-in-progress: false
@@ -45,9 +43,6 @@ jobs:
           const AUTHOR = "waiting-on-author";
           const OVERDUE = "overdue";
           const MAINTAINERS = ["OWNER", "MEMBER", "COLLABORATOR"];
-
-          export const US_LIMIT_MS = 24 * 60 * 60 * 1000;
-          export const AUTHOR_LIMIT_MS = 5 * 24 * 60 * 60 * 1000;
 
           export const LABEL_DEFS = [
             {
@@ -80,29 +75,6 @@ jobs:
             return !MAINTAINERS.includes(actor.author_association);
           }
 
-          export function lastAppliedAt(events, label) {
-            if (!Array.isArray(events)) return null;
-            let latest = null;
-            let latestMs = Number.NEGATIVE_INFINITY;
-            for (const event of events) {
-              if (!event || event.event !== "labeled") continue;
-              if (!event.label || event.label.name !== label) continue;
-              if (typeof event.created_at !== "string") continue;
-              const ms = Date.parse(event.created_at);
-              if (Number.isNaN(ms) || ms < latestMs) continue;
-              latestMs = ms;
-              latest = event.created_at;
-            }
-            return latest;
-          }
-
-          export function activeWhoseMove(labels) {
-            const names = Array.isArray(labels) ? labels : [];
-            if (names.includes(AUTHOR)) return AUTHOR;
-            if (names.includes(US)) return US;
-            return null;
-          }
-
           export function nextLabels(state, move) {
             const add = [];
             const remove = [];
@@ -119,19 +91,10 @@ jobs:
 
             if (move.kind === "sweep") {
               ensure(CONTRIB);
-              const onAuthor = labels.includes(AUTHOR);
-              const onUs = labels.includes(US);
-              if (!onAuthor && !onUs) {
+              if (!labels.includes(AUTHOR) && !labels.includes(US)) {
                 ensure(US);
                 drop(OVERDUE);
-                return { add, remove };
               }
-              if (typeof state.whoseMoveAppliedAt !== "string") return { add, remove };
-              const elapsed = Date.parse(state.now) - Date.parse(state.whoseMoveAppliedAt);
-              if (Number.isNaN(elapsed)) return { add, remove };
-              const limit = onAuthor ? AUTHOR_LIMIT_MS : US_LIMIT_MS;
-              if (elapsed > limit) ensure(OVERDUE);
-              else drop(OVERDUE);
               return { add, remove };
             }
 
@@ -395,53 +358,20 @@ jobs:
             throw new Error("open item list exceeded the pagination limit");
           }
 
-          async function labeledEvents(repository, number) {
-            const events = [];
-            for (let page = 1; page <= 20; page++) {
-              const path = "repos/" + repository + "/issues/" + number + "/timeline?per_page=100&page=" + page;
-              const response = await call("GET", path);
-              if (!response.ok) {
-                await cancel(response);
-                fail("GET", path, response.status);
-              }
-              const batch = await readJson(response);
-              if (!Array.isArray(batch)) throw new Error("timeline was not a list");
-              for (const event of batch) {
-                if (!event || event.event !== "labeled") continue;
-                events.push({
-                  event: "labeled",
-                  label: { name: event.label && event.label.name },
-                  created_at: event.created_at,
-                });
-              }
-              const link = response.headers.get("link") ?? "";
-              if (!/\brel="next"/.test(link)) return { events, truncated: false };
-            }
-            return { events, truncated: true };
-          }
-
-          async function sweepItem(repository, item, now) {
+          async function sweepItem(repository, item) {
             if (!item || item.state !== "open") return;
             if (!Number.isSafeInteger(item.number) || item.number < 1) return;
             if (!itemOutside(item)) return;
             const labels = labelNames(item);
-            const active = activeWhoseMove(labels);
-            let applied = null;
-            if (active) {
-              const timeline = await labeledEvents(repository, item.number);
-              applied = timeline.truncated ? null : lastAppliedAt(timeline.events, active);
-            }
             const delta = nextLabels({
               outside: true,
               open: true,
               labels,
-              whoseMoveAppliedAt: applied,
-              now,
             }, { kind: "sweep", byAuthor: false, bot: false });
             await applyLabels(repository, item.number, labels, delta);
           }
 
-          async function handleOne(repository, eventName, event, now) {
+          async function handleOne(repository, eventName, event) {
             const target = targetOf(eventName, event);
             const parsed = parsedMove(target);
             if (!target || !parsed || !target.item) return;
@@ -454,8 +384,6 @@ jobs:
               outside: true,
               open: true,
               labels,
-              whoseMoveAppliedAt: null,
-              now,
             }, parsed);
             await applyLabels(repository, item.number, labels, delta);
           }
@@ -476,13 +404,12 @@ jobs:
               throw new Error("Repository event metadata does not match the workflow repository");
             }
             await ensureAll(repository);
-            const now = new Date().toISOString();
-            if (eventName === "schedule" || eventName === "workflow_dispatch") {
+            if (eventName === "workflow_dispatch") {
               const items = await listOpen(repository);
-              for (const item of items) await sweepItem(repository, item, now);
+              for (const item of items) await sweepItem(repository, item);
               return;
             }
-            await handleOne(repository, eventName, event, now);
+            await handleOne(repository, eventName, event);
           }
 
           if (!process.argv[1] || import.meta.url.includes("[eval")) await main();

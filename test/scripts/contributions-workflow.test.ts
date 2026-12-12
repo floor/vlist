@@ -21,7 +21,6 @@ interface Workflow {
     issue_comment: { types: string[] };
     pull_request_review: { types: string[] };
     pull_request_review_comment: { types: string[] };
-    schedule: { cron: string }[];
     workflow_dispatch: Record<string, never>;
   };
   permissions: Record<string, string>;
@@ -30,14 +29,11 @@ interface Workflow {
 }
 
 interface Actor { type?: string; login?: string; author_association?: string }
-interface TimelineEvent { event: string; label?: { name?: string }; created_at?: string }
 interface Move { kind: string; byAuthor: boolean; bot: boolean; label?: string }
 interface LabelState {
   outside: boolean;
   open: boolean;
   labels: string[];
-  whoseMoveAppliedAt: string | null;
-  now: string;
 }
 interface Delta { add: string[]; remove: string[] }
 interface LabelDef { name: string; color: string; description: string }
@@ -53,11 +49,7 @@ interface Payload {
 }
 interface Logic {
   LABEL_DEFS: LabelDef[];
-  US_LIMIT_MS: number;
-  AUTHOR_LIMIT_MS: number;
   isOutsideActor: (actor: Actor | null) => boolean;
-  lastAppliedAt: (events: TimelineEvent[], label: string) => string | null;
-  activeWhoseMove: (labels: string[]) => string | null;
   nextLabels: (state: LabelState, move: Move) => Delta;
   moveFor: (eventName: string, event: Payload) => ParsedMove | null;
 }
@@ -91,12 +83,7 @@ async function loadLogic(): Promise<Logic> {
 }
 
 const logic = await loadLogic();
-const NOW = "2026-12-12T12:00:00.000Z";
 const HAND_BACK = ["comment", "review", "review-comment", "push", "ready"];
-
-function ago(ms: number): string {
-  return new Date(Date.parse(NOW) - ms).toISOString();
-}
 
 function move(kind: string, options?: { byAuthor?: boolean; bot?: boolean; label?: string }): Move {
   const result: Move = {
@@ -111,35 +98,30 @@ function move(kind: string, options?: { byAuthor?: boolean; bot?: boolean; label
 function decide(labels: string[], fields: Move, extra?: {
   outside?: boolean;
   open?: boolean;
-  whoseMoveAppliedAt?: string | null;
-  now?: string;
 }): Delta {
-  const applied = extra?.whoseMoveAppliedAt;
   return logic.nextLabels({
     outside: extra?.outside !== false,
     open: extra?.open !== false,
     labels,
-    whoseMoveAppliedAt: typeof applied === "string" ? applied : null,
-    now: extra?.now ?? NOW,
   }, fields);
 }
 
 function expectDelta(actual: Delta, add: string[], remove: string[]): void {
   expect(actual.add.includes("waiting-on-author")).toBe(false);
+  expect(actual.add.includes("overdue")).toBe(false);
   expect(actual.remove.includes("contribution")).toBe(false);
   expect(actual.add.some((name) => actual.remove.includes(name))).toBe(false);
   expect([...actual.add].sort()).toEqual([...add].sort());
   expect([...actual.remove].sort()).toEqual([...remove].sort());
 }
 
-test("triggers are the outside move, the review, and the hourly sweep", () => {
+test("triggers are the outside move, the review, and a manual backfill", () => {
   expect(Object.keys(doc.on).sort()).toEqual([
     "issue_comment",
     "issues",
     "pull_request_review",
     "pull_request_review_comment",
     "pull_request_target",
-    "schedule",
     "workflow_dispatch",
   ]);
   expect(doc.on.issues.types).toEqual(["opened", "reopened", "labeled"]);
@@ -153,8 +135,14 @@ test("triggers are the outside move, the review, and the hourly sweep", () => {
   expect(doc.on.issue_comment.types).toEqual(["created"]);
   expect(doc.on.pull_request_review.types).toEqual(["submitted"]);
   expect(doc.on.pull_request_review_comment.types).toEqual(["created"]);
-  expect(doc.on.schedule).toEqual([{ cron: "0 * * * *" }]);
   expect(doc.on.workflow_dispatch).toEqual({});
+  expect(Object.keys(doc.on)).not.toContain("schedule");
+});
+
+test("the workflow has no schedule and never adds overdue", () => {
+  expect(raw.toLowerCase().includes("schedule")).toBe(false);
+  expect(raw.includes("cron")).toBe(false);
+  expect(script().includes("ensure(OVERDUE)")).toBe(false);
 });
 
 test("the workflow does not listen for check results", () => {
@@ -196,7 +184,6 @@ test("the job does not check out, install, or paste the event into the shell", (
   expect(run).toContain("if (!process.argv[1] || import.meta.url.includes(\"[eval\")) await main();");
   expect(run).toContain("author_association: item.author_association");
   expect(run).not.toContain("comment.author_association");
-  expect(run).toContain("eventName === \"schedule\"");
   expect(run).toContain("eventName === \"workflow_dispatch\"");
 });
 
@@ -226,8 +213,6 @@ test("the extracted script exports the label rules", () => {
   expect(typeof logic.nextLabels).toBe("function");
   expect(typeof logic.moveFor).toBe("function");
   expect(typeof logic.isOutsideActor).toBe("function");
-  expect(typeof logic.lastAppliedAt).toBe("function");
-  expect(typeof logic.activeWhoseMove).toBe("function");
   expect(logic.LABEL_DEFS.map((def) => def.name)).toEqual([
     "contribution",
     "waiting-on-us",
@@ -239,11 +224,6 @@ test("the extracted script exports the label rules", () => {
     expect(def.description.length).toBeGreaterThan(10);
     expect(def.description.length).toBeLessThanOrEqual(100);
   }
-});
-
-test("overdue limits are 24 hours on us and 5 days on the author", () => {
-  expect(logic.US_LIMIT_MS).toBe(24 * 60 * 60 * 1000);
-  expect(logic.AUTHOR_LIMIT_MS).toBe(5 * 24 * 60 * 60 * 1000);
 });
 
 test("an outside person is a user who is not an owner, member, or collaborator", () => {
@@ -272,25 +252,6 @@ test("a collaborator is not an outside actor", () => {
     login: "ada",
     author_association: "COLLABORATOR",
   })).toBe(false);
-});
-
-test("the clock starts at the latest labeled event for that label", () => {
-  expect(logic.lastAppliedAt([
-    { event: "labeled", label: { name: "waiting-on-us" }, created_at: "2026-12-05T00:00:00Z" },
-    { event: "commented", label: { name: "waiting-on-us" }, created_at: "2026-12-10T00:00:00Z" },
-    { event: "labeled", label: { name: "overdue" }, created_at: "2026-12-11T00:00:00Z" },
-    { event: "labeled", label: { name: "waiting-on-us" }, created_at: "not-a-date" },
-    { event: "labeled", label: { name: "waiting-on-us" }, created_at: "2026-12-01T00:00:00Z" },
-  ], "waiting-on-us")).toBe("2026-12-05T00:00:00Z");
-  expect(logic.lastAppliedAt([], "waiting-on-us")).toBe(null);
-});
-
-test("the author label is the clock when both whose-move labels are present", () => {
-  expect(logic.activeWhoseMove(["waiting-on-us", "waiting-on-author"])).toBe("waiting-on-author");
-  expect(logic.activeWhoseMove(["waiting-on-us"])).toBe("waiting-on-us");
-  expect(logic.activeWhoseMove(["waiting-on-author"])).toBe("waiting-on-author");
-  expect(logic.activeWhoseMove(["contribution"])).toBe(null);
-  expect(logic.activeWhoseMove([])).toBe(null);
 });
 
 test("an outside open starts on us", () => {
@@ -423,11 +384,7 @@ test("a bot event changes nothing", () => {
   );
   expectDelta(decide([], move("opened", { byAuthor: true, bot: true })), [], []);
   expectDelta(
-    decide(
-      ["contribution", "waiting-on-us"],
-      move("sweep", { bot: true }),
-      { whoseMoveAppliedAt: ago(logic.US_LIMIT_MS + 1) },
-    ),
+    decide(["contribution", "waiting-on-us", "overdue"], move("sweep", { bot: true })),
     [],
     [],
   );
@@ -457,83 +414,19 @@ test("an author reopen that is already waiting on us keeps the existing labels",
   );
 });
 
-test("waiting-on-us becomes overdue only after 24 hours", () => {
-  const late = { whoseMoveAppliedAt: ago(logic.US_LIMIT_MS + 1) };
-  const exact = { whoseMoveAppliedAt: ago(logic.US_LIMIT_MS) };
-  const early = { whoseMoveAppliedAt: ago(logic.US_LIMIT_MS - 1) };
+test("a backfill leaves overdue in place while the whose-move label stays", () => {
   expectDelta(
-    decide(["contribution", "waiting-on-us"], move("sweep"), late),
-    ["overdue"],
-    [],
-  );
-  expectDelta(
-    decide(["contribution", "waiting-on-us"], move("sweep"), exact),
+    decide(["contribution", "waiting-on-us", "overdue"], move("sweep")),
     [],
     [],
   );
   expectDelta(
-    decide(["contribution", "waiting-on-us", "overdue"], move("sweep"), exact),
-    [],
-    ["overdue"],
-  );
-  expectDelta(
-    decide(["contribution", "waiting-on-us", "overdue"], move("sweep"), early),
-    [],
-    ["overdue"],
-  );
-});
-
-test("waiting-on-us is overdue after four days", () => {
-  expectDelta(
-    decide(
-      ["contribution", "waiting-on-us"],
-      move("sweep"),
-      { whoseMoveAppliedAt: ago(4 * 24 * 60 * 60 * 1000) },
-    ),
-    ["overdue"],
-    [],
-  );
-});
-
-test("waiting-on-author becomes overdue only after 5 days", () => {
-  const late = { whoseMoveAppliedAt: ago(logic.AUTHOR_LIMIT_MS + 1) };
-  const exact = { whoseMoveAppliedAt: ago(logic.AUTHOR_LIMIT_MS) };
-  const early = { whoseMoveAppliedAt: ago(23 * 60 * 60 * 1000) };
-  expectDelta(
-    decide(["contribution", "waiting-on-author"], move("sweep"), late),
-    ["overdue"],
-    [],
-  );
-  expectDelta(
-    decide(["contribution", "waiting-on-author"], move("sweep"), exact),
-    [],
-    [],
-  );
-  expectDelta(
-    decide(["contribution", "waiting-on-author", "overdue"], move("sweep"), exact),
-    [],
-    ["overdue"],
-  );
-  expectDelta(
-    decide(["contribution", "waiting-on-author", "overdue"], move("sweep"), early),
-    [],
-    ["overdue"],
-  );
-});
-
-test("a sweep with no timestamp does not add or clear overdue", () => {
-  expectDelta(
-    decide(["contribution", "waiting-on-us", "overdue"], move("sweep"), { whoseMoveAppliedAt: null }),
-    [],
-    [],
-  );
-  expectDelta(
-    decide(["waiting-on-us", "overdue"], move("sweep"), { whoseMoveAppliedAt: null }),
+    decide(["waiting-on-us", "overdue"], move("sweep")),
     ["contribution"],
     [],
   );
   expectDelta(
-    decide(["contribution", "waiting-on-us", "overdue"], move("sweep"), { whoseMoveAppliedAt: "not-a-date" }),
+    decide(["contribution", "waiting-on-author", "overdue"], move("sweep")),
     [],
     [],
   );
@@ -548,34 +441,9 @@ test("a sweep with neither whose-move label starts on us and does not mark overd
   );
 });
 
-test("when both whose-move labels are present the author limit applies", () => {
+test("a sweep of an inside item changes nothing", () => {
   expectDelta(
-    decide(
-      ["contribution", "waiting-on-us", "waiting-on-author"],
-      move("sweep"),
-      { whoseMoveAppliedAt: ago(2 * 24 * 60 * 60 * 1000) },
-    ),
-    [],
-    [],
-  );
-  expectDelta(
-    decide(
-      ["contribution", "waiting-on-us", "waiting-on-author"],
-      move("sweep"),
-      { whoseMoveAppliedAt: ago(logic.AUTHOR_LIMIT_MS + 1) },
-    ),
-    ["overdue"],
-    [],
-  );
-});
-
-test("a sweep of an inside item does not mark it overdue", () => {
-  expectDelta(
-    decide(
-      ["waiting-on-us"],
-      move("sweep"),
-      { outside: false, whoseMoveAppliedAt: ago(logic.AUTHOR_LIMIT_MS + 1) },
-    ),
+    decide(["waiting-on-us", "overdue"], move("sweep"), { outside: false }),
     [],
     [],
   );
