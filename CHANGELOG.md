@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Changed
+
+- With the search bar hidden (`position: "none"`), a printable key is ignored once the query matches nothing, so one Backspace brings the list back.
+
 ## [3.9.1] - 2026-12-11
 
 A table's header and pinned columns now move with the scroll itself, so they no longer trail the rows or jiggle during a fast horizontal scroll.
