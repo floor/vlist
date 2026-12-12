@@ -1,0 +1,489 @@
+name: Outside contribution moves
+
+# Whose-move labels for an issue or pull request opened by someone who is not
+# an owner, member, or collaborator. This job only adds and removes labels.
+on:
+  issues:
+    types: [opened, reopened, labeled]
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, synchronize, labeled]
+  issue_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+  pull_request_review_comment:
+    types: [created]
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+# One group per issue or pull request. Sweeps share a group so they cannot overlap.
+concurrency:
+  group: "contributions-${{ github.event.issue.number || github.event.pull_request.number || 'sweep' }}"
+  cancel-in-progress: false
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      issues: write
+      pull-requests: write
+      contents: read
+    steps:
+      - name: Update contribution labels
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from "node:fs";
+
+          const CONTRIB = "contribution";
+          const US = "waiting-on-us";
+          const AUTHOR = "waiting-on-author";
+          const OVERDUE = "overdue";
+          const MAINTAINERS = ["OWNER", "MEMBER", "COLLABORATOR"];
+
+          export const US_LIMIT_MS = 24 * 60 * 60 * 1000;
+          export const AUTHOR_LIMIT_MS = 5 * 24 * 60 * 60 * 1000;
+
+          export const LABEL_DEFS = [
+            {
+              name: CONTRIB,
+              color: "1d76db",
+              description: "Opened by someone who is not an owner, member, or collaborator.",
+            },
+            {
+              name: US,
+              color: "b60205",
+              description: "The next move on this outside contribution is ours.",
+            },
+            {
+              name: AUTHOR,
+              color: "fbca04",
+              description: "A reviewer asked the author for something.",
+            },
+            {
+              name: OVERDUE,
+              color: "d93f0b",
+              description: "The current move has waited past its limit.",
+            },
+          ];
+
+          export function isOutsideActor(actor) {
+            if (!actor || actor.type !== "User") return false;
+            const login = typeof actor.login === "string" ? actor.login : "";
+            if (login === "" || login.toLowerCase().endsWith("[bot]")) return false;
+            if (typeof actor.author_association !== "string") return false;
+            return !MAINTAINERS.includes(actor.author_association);
+          }
+
+          export function lastAppliedAt(events, label) {
+            if (!Array.isArray(events)) return null;
+            let latest = null;
+            let latestMs = Number.NEGATIVE_INFINITY;
+            for (const event of events) {
+              if (!event || event.event !== "labeled") continue;
+              if (!event.label || event.label.name !== label) continue;
+              if (typeof event.created_at !== "string") continue;
+              const ms = Date.parse(event.created_at);
+              if (Number.isNaN(ms) || ms < latestMs) continue;
+              latestMs = ms;
+              latest = event.created_at;
+            }
+            return latest;
+          }
+
+          export function activeWhoseMove(labels) {
+            const names = Array.isArray(labels) ? labels : [];
+            if (names.includes(AUTHOR)) return AUTHOR;
+            if (names.includes(US)) return US;
+            return null;
+          }
+
+          export function nextLabels(state, move) {
+            const add = [];
+            const remove = [];
+            if (!state || state.outside !== true || state.open !== true || !move || move.bot === true) {
+              return { add, remove };
+            }
+            const labels = Array.isArray(state.labels) ? state.labels : [];
+            const ensure = (name) => {
+              if (!labels.includes(name) && !add.includes(name)) add.push(name);
+            };
+            const drop = (name) => {
+              if (labels.includes(name) && !remove.includes(name)) remove.push(name);
+            };
+
+            if (move.kind === "sweep") {
+              ensure(CONTRIB);
+              const onAuthor = labels.includes(AUTHOR);
+              const onUs = labels.includes(US);
+              if (!onAuthor && !onUs) {
+                ensure(US);
+                drop(OVERDUE);
+                return { add, remove };
+              }
+              if (typeof state.whoseMoveAppliedAt !== "string") return { add, remove };
+              const elapsed = Date.parse(state.now) - Date.parse(state.whoseMoveAppliedAt);
+              if (Number.isNaN(elapsed)) return { add, remove };
+              const limit = onAuthor ? AUTHOR_LIMIT_MS : US_LIMIT_MS;
+              if (elapsed > limit) ensure(OVERDUE);
+              else drop(OVERDUE);
+              return { add, remove };
+            }
+
+            if (move.kind === "labeled") {
+              if (move.label === AUTHOR) {
+                drop(US);
+                drop(OVERDUE);
+              } else if (move.label === US) {
+                drop(AUTHOR);
+                drop(OVERDUE);
+              }
+              return { add, remove };
+            }
+
+            if (move.kind === "opened") {
+              ensure(CONTRIB);
+              if (!labels.includes(US) && !labels.includes(AUTHOR)) {
+                ensure(US);
+                drop(OVERDUE);
+              }
+              return { add, remove };
+            }
+
+            if (move.kind === "reopened") {
+              if (move.byAuthor !== true) return { add, remove };
+              if (labels.includes(AUTHOR)) {
+                drop(AUTHOR);
+                ensure(US);
+                drop(OVERDUE);
+                ensure(CONTRIB);
+                return { add, remove };
+              }
+              ensure(CONTRIB);
+              if (!labels.includes(US)) {
+                ensure(US);
+                drop(OVERDUE);
+              }
+              return { add, remove };
+            }
+
+            const handsBack = move.kind === "comment"
+              || move.kind === "review"
+              || move.kind === "review-comment"
+              || move.kind === "push"
+              || move.kind === "ready";
+            if (move.byAuthor === true && handsBack && labels.includes(AUTHOR)) {
+              drop(AUTHOR);
+              ensure(US);
+              drop(OVERDUE);
+              ensure(CONTRIB);
+            }
+            return { add, remove };
+          }
+
+          function sameLogin(actor, user) {
+            const left = actor && typeof actor.login === "string" ? actor.login : "";
+            const right = user && typeof user.login === "string" ? user.login : "";
+            return left !== "" && left.toLowerCase() === right.toLowerCase();
+          }
+
+          function isBotUser(user) {
+            if (!user) return false;
+            if (user.type === "Bot") return true;
+            const login = typeof user.login === "string" ? user.login : "";
+            return login.toLowerCase().endsWith("[bot]");
+          }
+
+          function itemOutside(item) {
+            if (!item || !item.user) return false;
+            return isOutsideActor({
+              type: item.user.type,
+              login: item.user.login,
+              author_association: item.author_association,
+            });
+          }
+
+          function labelNames(item) {
+            const labels = Array.isArray(item.labels) ? item.labels : [];
+            const names = [];
+            for (const label of labels) {
+              const name = typeof label === "string" ? label : label && label.name;
+              if (typeof name === "string" && name !== "") names.push(name);
+            }
+            return names;
+          }
+
+          function targetOf(eventName, event) {
+            if (!event || typeof event !== "object") return null;
+            if (eventName === "issues") {
+              const kind = event.action === "opened" ? "opened"
+                : event.action === "reopened" ? "reopened"
+                : event.action === "labeled" ? "labeled"
+                : "";
+              if (kind === "" || !event.issue) return null;
+              return { item: event.issue, kind, actor: event.sender, label: event.label && event.label.name };
+            }
+            if (eventName === "pull_request_target") {
+              const kind = event.action === "opened" ? "opened"
+                : event.action === "reopened" ? "reopened"
+                : event.action === "ready_for_review" ? "ready"
+                : event.action === "synchronize" ? "push"
+                : event.action === "labeled" ? "labeled"
+                : "";
+              if (kind === "" || !event.pull_request) return null;
+              return {
+                item: event.pull_request,
+                kind,
+                actor: event.sender,
+                label: event.label && event.label.name,
+              };
+            }
+            if (eventName === "issue_comment") {
+              if (event.action !== "created" || !event.issue) return null;
+              return {
+                item: event.issue,
+                kind: "comment",
+                actor: event.sender,
+                also: event.comment && event.comment.user,
+              };
+            }
+            if (eventName === "pull_request_review") {
+              if (event.action !== "submitted" || !event.pull_request) return null;
+              const reviewUser = event.review && event.review.user;
+              return {
+                item: event.pull_request,
+                kind: "review",
+                actor: reviewUser || event.sender,
+                also: event.sender,
+              };
+            }
+            if (eventName === "pull_request_review_comment") {
+              if (event.action !== "created" || !event.pull_request) return null;
+              const commentUser = event.comment && event.comment.user;
+              return {
+                item: event.pull_request,
+                kind: "review-comment",
+                actor: commentUser || event.sender,
+                also: event.sender,
+              };
+            }
+            return null;
+          }
+
+          function parsedMove(target) {
+            if (!target || !target.item) return null;
+            return {
+              kind: target.kind,
+              byAuthor: sameLogin(target.actor, target.item.user),
+              bot: isBotUser(target.actor) || isBotUser(target.also),
+              label: typeof target.label === "string" ? target.label : "",
+            };
+          }
+
+          export function moveFor(eventName, event) {
+            return parsedMove(targetOf(eventName, event));
+          }
+
+          function fail(method, path, status) {
+            throw new Error(method + " " + path.split("?")[0] + " failed with HTTP " + status);
+          }
+
+          async function cancel(response) {
+            if (response.body) await response.body.cancel();
+          }
+
+          async function call(method, path, body) {
+            return fetch("https://api.github.com/" + path, {
+              method,
+              headers: {
+                Accept: "application/vnd.github+json",
+                Authorization: "Bearer " + process.env.GITHUB_TOKEN,
+                "X-GitHub-Api-Version": "2022-11-28",
+                "Content-Type": "application/json",
+                "User-Agent": "contributions-labels",
+              },
+              body: body === undefined ? undefined : JSON.stringify(body),
+              redirect: "error",
+              signal: AbortSignal.timeout(10000),
+            });
+          }
+
+          async function readJson(response) {
+            const text = await response.text();
+            try {
+              return JSON.parse(text);
+            } catch {
+              throw new Error("response was not JSON");
+            }
+          }
+
+          async function ensureLabel(repository, def) {
+            const path = "repos/" + repository + "/labels/" + encodeURIComponent(def.name);
+            const existing = await call("GET", path);
+            if (existing.status === 200) {
+              await cancel(existing);
+              return;
+            }
+            await cancel(existing);
+            if (existing.status !== 404) fail("GET", path, existing.status);
+            const created = await call("POST", "repos/" + repository + "/labels", def);
+            if (created.status === 201 || created.status === 200 || created.status === 422) {
+              await cancel(created);
+              return;
+            }
+            await cancel(created);
+            fail("POST", "repos/" + repository + "/labels", created.status);
+          }
+
+          async function ensureAll(repository) {
+            for (const def of LABEL_DEFS) await ensureLabel(repository, def);
+          }
+
+          async function applyLabels(repository, number, current, delta) {
+            for (const name of delta.remove) {
+              if (!current.includes(name)) continue;
+              const path = "repos/" + repository + "/issues/" + number + "/labels/" + encodeURIComponent(name);
+              const response = await call("DELETE", path);
+              if (response.status !== 200 && response.status !== 204 && response.status !== 404) {
+                await cancel(response);
+                fail("DELETE", path, response.status);
+              }
+              await cancel(response);
+            }
+            const adding = [];
+            for (const name of delta.add) {
+              if (!current.includes(name)) adding.push(name);
+            }
+            if (adding.length === 0) return;
+            const path = "repos/" + repository + "/issues/" + number + "/labels";
+            const response = await call("POST", path, { labels: adding });
+            if (!response.ok) {
+              await cancel(response);
+              fail("POST", path, response.status);
+            }
+            const applied = await readJson(response);
+            if (!Array.isArray(applied)) throw new Error("GitHub did not apply the contribution labels");
+            for (const name of adding) {
+              let found = false;
+              for (const label of applied) {
+                if (label && label.name === name) found = true;
+              }
+              if (!found) throw new Error("GitHub did not apply the contribution labels");
+            }
+          }
+
+          async function listOpen(repository) {
+            const items = [];
+            for (let page = 1; page <= 20; page++) {
+              const path = "repos/" + repository + "/issues?state=open&per_page=100&page=" + page;
+              const response = await call("GET", path);
+              if (!response.ok) {
+                await cancel(response);
+                fail("GET", path, response.status);
+              }
+              const batch = await readJson(response);
+              if (!Array.isArray(batch)) throw new Error("issue list was not a list");
+              for (const item of batch) items.push(item);
+              const link = response.headers.get("link") ?? "";
+              if (!/\brel="next"/.test(link)) return items;
+            }
+            throw new Error("open item list exceeded the pagination limit");
+          }
+
+          async function labeledEvents(repository, number) {
+            const events = [];
+            for (let page = 1; page <= 20; page++) {
+              const path = "repos/" + repository + "/issues/" + number + "/timeline?per_page=100&page=" + page;
+              const response = await call("GET", path);
+              if (!response.ok) {
+                await cancel(response);
+                fail("GET", path, response.status);
+              }
+              const batch = await readJson(response);
+              if (!Array.isArray(batch)) throw new Error("timeline was not a list");
+              for (const event of batch) {
+                if (!event || event.event !== "labeled") continue;
+                events.push({
+                  event: "labeled",
+                  label: { name: event.label && event.label.name },
+                  created_at: event.created_at,
+                });
+              }
+              const link = response.headers.get("link") ?? "";
+              if (!/\brel="next"/.test(link)) return { events, truncated: false };
+            }
+            return { events, truncated: true };
+          }
+
+          async function sweepItem(repository, item, now) {
+            if (!item || item.state !== "open") return;
+            if (!Number.isSafeInteger(item.number) || item.number < 1) return;
+            if (!itemOutside(item)) return;
+            const labels = labelNames(item);
+            const active = activeWhoseMove(labels);
+            let applied = null;
+            if (active) {
+              const timeline = await labeledEvents(repository, item.number);
+              applied = timeline.truncated ? null : lastAppliedAt(timeline.events, active);
+            }
+            const delta = nextLabels({
+              outside: true,
+              open: true,
+              labels,
+              whoseMoveAppliedAt: applied,
+              now,
+            }, { kind: "sweep", byAuthor: false, bot: false });
+            await applyLabels(repository, item.number, labels, delta);
+          }
+
+          async function handleOne(repository, eventName, event, now) {
+            const target = targetOf(eventName, event);
+            const parsed = parsedMove(target);
+            if (!target || !parsed || !target.item) return;
+            const item = target.item;
+            if (item.state !== "open") return;
+            if (!Number.isSafeInteger(item.number) || item.number < 1) throw new Error("Invalid issue number");
+            if (parsed.bot || !itemOutside(item)) return;
+            const labels = labelNames(item);
+            const delta = nextLabels({
+              outside: true,
+              open: true,
+              labels,
+              whoseMoveAppliedAt: null,
+              now,
+            }, parsed);
+            await applyLabels(repository, item.number, labels, delta);
+          }
+
+          async function main() {
+            const token = process.env.GITHUB_TOKEN;
+            const repository = process.env.GITHUB_REPOSITORY;
+            const eventName = process.env.GITHUB_EVENT_NAME;
+            const eventPath = process.env.GITHUB_EVENT_PATH;
+            if (!token || !eventName || !eventPath) throw new Error("Missing workflow environment");
+            if (typeof repository !== "string" || !/^[\w.-]+\/[\w.-]+$/.test(repository)) {
+              throw new Error("Invalid repository");
+            }
+            const event = JSON.parse(readFileSync(eventPath, "utf8"));
+            if (!event || !event.repository || event.repository.private !== false) return;
+            const fullName = typeof event.repository.full_name === "string" ? event.repository.full_name : "";
+            if (fullName.toLowerCase() !== repository.toLowerCase()) {
+              throw new Error("Repository event metadata does not match the workflow repository");
+            }
+            await ensureAll(repository);
+            const now = new Date().toISOString();
+            if (eventName === "schedule" || eventName === "workflow_dispatch") {
+              const items = await listOpen(repository);
+              for (const item of items) await sweepItem(repository, item, now);
+              return;
+            }
+            await handleOne(repository, eventName, event, now);
+          }
+
+          if (!process.argv[1] || import.meta.url.includes("[eval")) await main();
+          JS
