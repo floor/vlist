@@ -1063,6 +1063,156 @@ describe("type-ahead (invisible mode)", () => {
   });
 });
 
+// =============================================================================
+// Hidden query past a miss (#106)
+// =============================================================================
+
+describe("hidden search past a miss (#106)", () => {
+  // load + save, as reported: LOADDDDDDD is ten keys and should stop at loadd.
+  type Named = VListItem & { name: string };
+
+  const LOAD_SAVE: Named[] = [
+    { id: 1, name: "load" },
+    { id: 2, name: "save" },
+  ];
+
+  function press(root: HTMLElement, key: string): boolean {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    root.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+
+  function rowNames(root: ParentNode): string[] {
+    const rows = root.querySelectorAll(".vlist-item");
+    const names: string[] = [];
+    for (let i = 0; i < rows.length; i++) names.push(rows[i]!.textContent ?? "");
+    return names;
+  }
+
+  function makeNamed(
+    mode: "filter" | "navigate",
+    position: "none" | "top" | "bottom",
+    extra: { minLength?: number } = {},
+  ): { list: VList<Named>; container: HTMLElement } {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const list = createVList<Named>(
+      {
+        container,
+        items: LOAD_SAVE.map((item) => ({ ...item })),
+        item: { height: 30, template: (item) => item.name },
+      },
+      [
+        selection<Named>({ mode: "single" }),
+        search<Named>({ mode, position, field: "name", ...extra }),
+      ],
+    );
+    lists.push(list);
+    return { list, container };
+  }
+
+  it("stops at loadd, and one Backspace brings load back", () => {
+    const { list, container } = makeNamed("filter", "none");
+    const root = list.element;
+    for (const key of "loadd") press(root, key);
+    expect(q(list, "getQuery")()).toBe("loadd");
+    expect(q(list, "getMatches")()).toEqual([]);
+    expect(list.total).toBe(0);
+    expect(rowNames(container)).toEqual([]);
+
+    // The five keys past the miss. Each is claimed and none is stored.
+    for (const key of "ddddd") {
+      expect(press(root, key)).toBe(true);
+      expect(q(list, "getQuery")()).toBe("loadd");
+    }
+    expect(list.total).toBe(0);
+
+    expect(press(root, "Backspace")).toBe(true);
+    expect(q(list, "getQuery")()).toBe("load");
+    expect(q(list, "getMatches")()).toEqual([0]);
+    expect(list.total).toBe(1);
+    expect(rowNames(container)).toEqual(["load"]);
+  });
+
+  it("Escape still clears a hidden query that matches nothing", () => {
+    const { list, container } = makeNamed("filter", "none");
+    const root = list.element;
+    for (const key of "loadd") press(root, key);
+    expect(list.total).toBe(0);
+
+    expect(press(root, "Escape")).toBe(true);
+    expect(q(list, "getQuery")()).toBe("");
+    expect(list.total).toBe(2);
+    expect(rowNames(container)).toEqual(["load", "save"]);
+  });
+
+  // navigate highlights matches and keeps every row. The same match count
+  // (matches.length, via getMatches) decides that a further key is ignored.
+  it("navigate mode stops at the same query and highlights load after Backspace", () => {
+    const { list, container } = makeNamed("navigate", "none");
+    const root = list.element;
+    for (const key of "loaddddddd") press(root, key);
+
+    expect(q(list, "getQuery")()).toBe("loadd");
+    expect(q(list, "getMatches")()).toEqual([]);
+    expect(list.total).toBe(2);
+    expect(rowNames(container)).toEqual(["load", "save"]);
+    expect(container.querySelectorAll(".vlist-search-match").length).toBe(0);
+
+    press(root, "Backspace");
+    expect(q(list, "getQuery")()).toBe("load");
+    expect(q(list, "getMatches")()).toEqual([0]);
+    expect(list.total).toBe(2);
+    expect(container.querySelectorAll(".vlist-search-match").length).toBe(1);
+    expect(container.querySelector(".vlist-search-match")!.textContent).toBe("load");
+  });
+
+  it("still accepts keys until the query is long enough to be searched", () => {
+    const { list } = makeNamed("filter", "none", { minLength: 3 });
+    const root = list.element;
+    for (const key of "zz") press(root, key);
+    expect(q(list, "getQuery")()).toBe("zz");
+    expect(list.total).toBe(2);
+
+    press(root, "z");
+    expect(q(list, "getQuery")()).toBe("zzz");
+    expect(q(list, "getMatches")()).toEqual([]);
+    expect(list.total).toBe(0);
+
+    expect(press(root, "z")).toBe(true);
+    expect(q(list, "getQuery")()).toBe("zzz");
+    expect(list.total).toBe(0);
+  });
+
+  it("a visible bar still accepts keys after the query matches nothing", () => {
+    for (const position of ["top", "bottom"] as const) {
+      const { list, container } = makeNamed("filter", position);
+      const input = container.querySelector(".vlist-search__input") as HTMLInputElement;
+      let value = "";
+      for (const key of "loadd") {
+        value += key;
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      expect(q(list, "getQuery")()).toBe("loadd");
+      expect(list.total).toBe(0);
+
+      // The field owns the key. The plugin must not swallow it.
+      expect(press(input, "d")).toBe(false);
+      value += "d";
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      for (const key of "dddd") {
+        value += key;
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      expect(q(list, "getQuery")()).toBe("loaddddddd");
+      expect(list.total).toBe(0);
+    }
+  });
+});
+
 
 // =============================================================================
 // search + data
