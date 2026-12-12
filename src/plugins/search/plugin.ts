@@ -558,6 +558,11 @@ export function search<T extends VListItem = VListItem>(
             if (!query) closeSearch();
           } else if (isPrintable(e)) {
             e.preventDefault();
+            // The bar is hidden, so once the query has been searched and
+            // matches nothing, another key only lengthens a string the user
+            // cannot see. isActive() is what computeMatches searches;
+            // matches.length is that count (#106).
+            if (isActive() && matches.length === 0) return;
             if (!open) openSearch();
             applyQuery(query + e.key);
           }
