@@ -19,8 +19,6 @@ interface Workflow {
     issues: { types: string[] };
     pull_request_target: { types: string[] };
     issue_comment: { types: string[] };
-    pull_request_review: { types: string[] };
-    pull_request_review_comment: { types: string[] };
     workflow_dispatch: Record<string, never>;
   };
   permissions: Record<string, string>;
@@ -115,12 +113,10 @@ function expectDelta(actual: Delta, add: string[], remove: string[]): void {
   expect([...actual.remove].sort()).toEqual([...remove].sort());
 }
 
-test("triggers are the outside move, the review, and a manual backfill", () => {
+test("triggers are the outside move and a manual backfill", () => {
   expect(Object.keys(doc.on).sort()).toEqual([
     "issue_comment",
     "issues",
-    "pull_request_review",
-    "pull_request_review_comment",
     "pull_request_target",
     "workflow_dispatch",
   ]);
@@ -133,10 +129,11 @@ test("triggers are the outside move, the review, and a manual backfill", () => {
     "labeled",
   ]);
   expect(doc.on.issue_comment.types).toEqual(["created"]);
-  expect(doc.on.pull_request_review.types).toEqual(["submitted"]);
-  expect(doc.on.pull_request_review_comment.types).toEqual(["created"]);
   expect(doc.on.workflow_dispatch).toEqual({});
-  expect(Object.keys(doc.on)).not.toContain("schedule");
+  const names = Object.keys(doc.on);
+  expect(names).not.toContain("schedule");
+  expect(names).not.toContain("pull_request_review");
+  expect(names).not.toContain("pull_request_review_comment");
 });
 
 test("the workflow has no schedule and never adds overdue", () => {
