@@ -1,7 +1,7 @@
 name: Outside contribution moves
 
-# Whose-move labels for an issue or pull request opened by someone who is not
-# an owner, member, or collaborator. This job only adds and removes labels.
+# Whose-move labels for an issue or pull request opened by someone outside the
+# maintainers. This job only adds and removes labels.
 on:
   issues:
     types: [opened, reopened, labeled]
@@ -42,13 +42,13 @@ jobs:
           const US = "waiting-on-us";
           const AUTHOR = "waiting-on-author";
           const OVERDUE = "overdue";
-          const MAINTAINERS = ["OWNER", "MEMBER", "COLLABORATOR"];
+          const TEAM_LOGINS = ["floor", "drjonze"];
 
           export const LABEL_DEFS = [
             {
               name: CONTRIB,
               color: "1d76db",
-              description: "Opened by someone who is not an owner, member, or collaborator.",
+              description: "Opened by someone outside the maintainers.",
             },
             {
               name: US,
@@ -71,8 +71,9 @@ jobs:
             if (!actor || actor.type !== "User") return false;
             const login = typeof actor.login === "string" ? actor.login : "";
             if (login === "" || login.toLowerCase().endsWith("[bot]")) return false;
+            if (TEAM_LOGINS.includes(login.toLowerCase())) return false;
             if (typeof actor.author_association !== "string") return false;
-            return !MAINTAINERS.includes(actor.author_association);
+            return actor.author_association !== "OWNER" && actor.author_association !== "MEMBER";
           }
 
           export function nextLabels(state, move) {

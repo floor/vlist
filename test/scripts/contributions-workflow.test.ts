@@ -205,14 +205,21 @@ test("the workflow file names no internal place or role", () => {
   expect(lower).not.toMatch(/\bteam\b/);
   expect(lower).not.toMatch(/\blab\b/);
   expect(lower).not.toMatch(/\bserver\b/);
-  expect(lower).not.toMatch(/\bfloor\b/);
   expect(lower).not.toMatch(/\bvlist\b/);
+  const teamLines = raw.split("\n").filter((line) => line.includes("const TEAM_LOGINS"));
+  expect(teamLines).toHaveLength(1);
+  expect(teamLines[0]).toContain('["floor", "drjonze"]');
+  const rest = raw.split("\n").filter((line) => !line.includes("const TEAM_LOGINS")).join("\n").toLowerCase();
+  expect(rest).not.toMatch(/\bfloor\b/);
+  expect(rest).not.toMatch(/\bdrjonze\b/);
 });
 
 test("the extracted script exports the label rules", () => {
   expect(typeof logic.nextLabels).toBe("function");
   expect(typeof logic.moveFor).toBe("function");
   expect(typeof logic.isOutsideActor).toBe("function");
+  expect(logic.LABEL_DEFS.find((def) => def.name === "contribution")?.description)
+    .toBe("Opened by someone outside the maintainers.");
   expect(logic.LABEL_DEFS.map((def) => def.name)).toEqual([
     "contribution",
     "waiting-on-us",
@@ -226,7 +233,7 @@ test("the extracted script exports the label rules", () => {
   }
 });
 
-test("an outside person is a user who is not an owner, member, or collaborator", () => {
+test("an outside person is a user who is not an owner, a member, or a listed maintainer", () => {
   const actor = (association: string, login = "ada", type = "User"): Actor => ({
     type,
     login,
@@ -237,7 +244,11 @@ test("an outside person is a user who is not an owner, member, or collaborator",
   expect(logic.isOutsideActor(actor("FIRST_TIME_CONTRIBUTOR"))).toBe(true);
   expect(logic.isOutsideActor(actor("OWNER"))).toBe(false);
   expect(logic.isOutsideActor(actor("MEMBER"))).toBe(false);
-  expect(logic.isOutsideActor(actor("COLLABORATOR"))).toBe(false);
+  expect(logic.isOutsideActor(actor("COLLABORATOR"))).toBe(true);
+  expect(logic.isOutsideActor(actor("COLLABORATOR", "floor"))).toBe(false);
+  expect(logic.isOutsideActor(actor("COLLABORATOR", "Floor"))).toBe(false);
+  expect(logic.isOutsideActor(actor("COLLABORATOR", "DRJONZE"))).toBe(false);
+  expect(logic.isOutsideActor(actor("NONE", "drjonze"))).toBe(false);
   expect(logic.isOutsideActor(actor("NONE", "dependabot[bot]", "Bot"))).toBe(false);
   expect(logic.isOutsideActor(actor("NONE", "helper[bot]"))).toBe(false);
   expect(logic.isOutsideActor(actor("NONE", "Helper[BOT]"))).toBe(false);
@@ -246,12 +257,12 @@ test("an outside person is a user who is not an owner, member, or collaborator",
   expect(logic.isOutsideActor(null)).toBe(false);
 });
 
-test("a collaborator is not an outside actor", () => {
+test("a collaborator whose login is not listed is outside", () => {
   expect(logic.isOutsideActor({
     type: "User",
     login: "ada",
     author_association: "COLLABORATOR",
-  })).toBe(false);
+  })).toBe(true);
 });
 
 test("an outside open starts on us", () => {
