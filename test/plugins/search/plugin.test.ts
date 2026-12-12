@@ -77,7 +77,7 @@ function makeList(
   return { list, container };
 }
 
-const q = <T extends VList<Fruit>>(list: T, name: string): any => (list as any)[name];
+const q = (list: object, name: string): any => (list as any)[name];
 
 // =============================================================================
 // Search bar injection
