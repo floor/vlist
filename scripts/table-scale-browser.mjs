@@ -30,6 +30,7 @@ const pageHtml = (spec) => `<!doctype html><meta charset="utf-8">
 import {createVList,table} from '/index.js';
 const spec = ${JSON.stringify(spec)};
 const modes = [];
+const errors = [];
 const items = spec.kind === 'table'
   ? Array.from({length: spec.rows}, (_, id) => ({id, name: 'Name ' + id, a: id, b: id * 2}))
   : Array.from({length: spec.rows}, (_, id) => ({id}));
@@ -46,6 +47,7 @@ const t0 = performance.now();
 const list = createVList(config, plugins);
 const createMs = performance.now() - t0;
 list.on('scroll:mode', (event) => modes.push(event.mode));
+list.on('error', (event) => errors.push(String(event.context)));
 
 window.frames = 0; window.framesStart = null; window.framesEnd = null;
 const countFrame = () => { window.frames++; if (window.framesEnd === null) requestAnimationFrame(countFrame); };
@@ -63,6 +65,7 @@ window.probe = () => ({
   viewportScrollTop: viewport.scrollTop,
   customScrollbar: viewport.classList.contains('vlist-viewport--custom-scrollbar'),
   modes: modes.slice(),
+  errors: errors.slice(),
   centre: {x: Math.round(box.left + box.width / 2), y: Math.round(box.top + box.height / 2)},
 });
 await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
@@ -74,10 +77,13 @@ let currentSpec = null;
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
-  fetch(req) {
+  async fetch(req) {
     const path = new URL(req.url).pathname;
     if (path === "/") return new Response(pageHtml(currentSpec), { headers: { "Content-Type": "text/html" } });
-    if (["/index.js", "/vlist.css", "/vlist-table.css"].includes(path)) return new Response(Bun.file(root + path));
+    // Every file the build produced: the synthetic driver is a separate chunk and
+    // a 404 for it leaves the list native with an error event, not a swap.
+    const file = Bun.file(root + path);
+    if (await file.exists()) return new Response(file);
     return new Response("", { status: 404 });
   },
 });
