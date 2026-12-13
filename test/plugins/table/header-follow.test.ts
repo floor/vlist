@@ -53,9 +53,9 @@ test("tableScrollTimeline answers once", () => {
 test("a settled scroll range is read again after the row render", () => {
   registerDOM();
   const prev = globalThis.queueMicrotask;
-  let task: (() => void) | null = null;
+  const queued: Array<() => void> = [];
   globalThis.queueMicrotask = (cb: () => void): void => {
-    task = cb;
+    queued.push(cb);
   };
   try {
     const host = document.createElement("div");
@@ -71,6 +71,7 @@ test("a settled scroll range is read again after the row render", () => {
     expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("0px");
     scrollWidth = 900;
     clientWidth = 400;
+    const task = queued[0];
     if (!task) throw new Error("no microtask was scheduled");
     task();
     expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
