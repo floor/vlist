@@ -1,0 +1,126 @@
+name: Review gate
+
+# The rule (vaults/vlist/process.md, owner 2026-12-13): a pull request merges
+# only on two approvals that name the head it is merged at — the architect, and
+# a reviewer from a lab the author's is not. This workflow turns that rule into
+# a check on that head commit.
+#
+# It is a normal check, not a required one: marking a check required is a
+# repository setting. merge-train.sh already refuses a merge unless every check
+# concludes SUCCESS, so a failed gate stops the train like any other check.
+#
+# The check is created with the Checks API on the pull request's head SHA rather
+# than left to the job's own check run, for one reason: a job's check lands on
+# the merge commit, and a run that goes red and later green at the same head
+# would leave the red one in the rollup forever. This check is one run per head,
+# updated on every event, so the head shows one current state.
+#
+# Output carries labs and roles only: the repository is public, and no seat
+# name, pane or tracker id belongs in it.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  pull_request_review:
+    types: [submitted, edited, dismissed]
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+
+# Runs for one pull request are queued, never cancelled: a cancelled job leaves a
+# CANCELLED check in the rollup, and merge-train.sh reads that as a stop.
+concurrency:
+  group: review-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  rule:
+    name: Review gate (rule)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The rule is taken from the base branch: a pull request from a fork must
+      # not be able to rewrite the code that judges it.
+      - name: Check out the base branch
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      # The pull request that first adds this workflow has no copy on its base
+      # yet. That one run reads the head's copy, and only when the head is this
+      # repository — never a fork's.
+      - name: Take the rule from the head while this workflow is new
+        if: hashFiles('scripts/review-gate.ts') == '' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/review-gate.ts?ref=$HEAD_SHA" \
+            --jq '.content' | base64 --decode > scripts/review-gate.ts
+
+      - name: Fetch the reviews and the commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/reviews" > "$RUNNER_TEMP/reviews.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/commits" > "$RUNNER_TEMP/commits.json"
+
+      # The script holds no client: it reads the two files and prints one line.
+      # A read of the files that fails is reported as a failed check below, not
+      # as a crash.
+      - name: Evaluate the rule and publish the check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          status=2
+          summary=$(bun run scripts/review-gate.ts \
+            "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP/commits.json" "$HEAD_SHA") || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+            summary="the rule could not read the reviews and commits (exit $status)"
+          fi
+          echo "$summary"
+
+          conclusion=failure
+          [ "$status" -eq 0 ] && conclusion=success
+          title="Approvals missing"
+          [ "$conclusion" = success ] && title="Two approvals at the head"
+
+          name="Review gate"
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?check_name=Review%20gate&per_page=100" \
+            --jq '[.check_runs[] | select(.app.slug == "github-actions") | .id][0] // empty')
+          jq -n --arg name "$name" --arg sha "$HEAD_SHA" --arg conclusion "$conclusion" \
+                --arg title "$title" --arg summary "$summary" \
+            '{name:$name, head_sha:$sha, status:"completed", conclusion:$conclusion,
+              output:{title:$title, summary:$summary}}' > "$RUNNER_TEMP/check.json"
+
+          if [ -n "$existing" ]; then
+            jq 'del(.name, .head_sha)' "$RUNNER_TEMP/check.json" > "$RUNNER_TEMP/update.json"
+            if gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$existing" --input "$RUNNER_TEMP/update.json" > /dev/null; then exit 0; fi
+          elif gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/check.json" > /dev/null; then
+            exit 0
+          fi
+
+          # A pull request from a fork runs with a read-only token: the check
+          # cannot be created, so the verdict goes in this run's summary and the
+          # job itself still appears. The merge of such a pull request stays the
+          # operator's, on the reviewers' verdict lines.
+          {
+            echo "### Review gate: the verdict was not published"
+            echo ""
+            echo "This run could not create the check (a read-only token, as on a pull request from a fork)."
+            echo ""
+            echo "\`$summary\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning::the review gate check was not published; the verdict is in this run's summary"
