@@ -1,5 +1,5 @@
 import {afterAll,afterEach,beforeAll,expect,test} from "bun:test";
-import {setupDOM,teardownDOM,useFakeTimers} from "../../helpers/dom";
+import {setupDOM,teardownDOM} from "../../helpers/dom";
 import {capturePrototypeGeometry} from "../../helpers/geometry";
 import {createVList} from "../../../src/core/create";
 import {createVList as createSynthetic} from "../../../src/synthetic";
@@ -27,14 +27,14 @@ function fixture(create=createVList,snap=false){
  const list=create({container:host,items:Array.from({length:10},(_,id)=>({id})),item:{height:100,template:()=>""}},[carousel({variant:"free",snap,snapDuration:64}),{name:"inspect",setup(value){ctx=value;}}]) as ReturnType<typeof create> & CarouselMethods;
  const captured=new Set<number>();let pointerY=100000;let started=false;
  ctx.dom.viewport.hasPointerCapture=id=>captured.has(id);ctx.dom.viewport.setPointerCapture=id=>{captured.add(id);};ctx.dom.viewport.releasePointerCapture=id=>{captured.delete(id);};
- function pointer(type:string,time:number){const e=new PointerEvent(type,{pointerType:"touch",pointerId:1,isPrimary:true,bubbles:true,cancelable:true,clientY:pointerY});Object.defineProperty(e,"timeStamp",{value:time});ctx.dom.viewport.dispatchEvent(e);}
+ function pointer(type:string,time:number){const e=new PointerEvent(type,{pointerType:"touch",pointerId:1,isPrimary:true,bubbles:true,cancelable:true,buttons:1,clientY:pointerY});Object.defineProperty(e,"timeStamp",{value:time});ctx.dom.viewport.dispatchEvent(e);}
  const velocities:number[]=[],positions:number[]=[];
  list.on("velocity:change",(e:{velocity:number})=>velocities.push(e.velocity));list.on("scroll",(e:{scrollPosition:number})=>positions.push(e.scrollPosition));
  cleanup=()=>{list.destroy();host.remove();};
- return {list,ctx,velocities,positions,move(delta:number,native=false){clock+=16;if(native){if(create===createSynthetic){if(!started){pointer("pointerdown",clock-16);started=true;}pointerY-=delta;pointer("pointermove",clock);}else{ctx.dom.viewport.scrollTop+=delta;ctx.dom.viewport.dispatchEvent(new Event("scroll"));}}else ctx.dom.viewport.dispatchEvent(new WheelEvent("wheel",{deltaY:delta,cancelable:true}));}};
+ return {list,ctx,velocities,positions,move(delta:number,drag=false){clock+=16;if(drag){if(!started){pointer("pointerdown",clock-16);started=true;}pointerY-=delta;pointer("pointermove",clock);}else ctx.dom.viewport.dispatchEvent(new WheelEvent("wheel",{deltaY:delta,cancelable:true}));}};
 }
-for(const [entry,create] of [["native",createVList],["synthetic",createSynthetic]] as const) for(const native of [false,true]) test(`${entry} carousel ${native?"drag":"wheel"}: fold does not spike public velocity`,()=>{
- const f=fixture(create);clock=200;f.ctx.scroll.to(1960);f.move(10,native);f.move(10,native);f.move(30,native);f.move(10,native);
+for(const [entry,create] of [["native",createVList],["synthetic",createSynthetic]] as const) for(const drag of [false,true]) test(`${entry} carousel ${drag?"drag":"wheel"}: fold does not spike public velocity`,()=>{
+ const f=fixture(create);clock=200;f.ctx.scroll.to(1960);f.move(10,drag);f.move(10,drag);f.move(30,drag);f.move(10,drag);
  expect(f.list.getScrollPosition()).toBe(1020);
  expect(f.velocities.slice(-4)).toEqual([10/16,10/16,30/16,10/16]);
  expect(f.positions.slice(-2)).toEqual([1010,1020]);
@@ -45,11 +45,13 @@ for(const [entry,create] of [["native",createVList],["synthetic",createSynthetic
  expect(f.list.getScrollPosition()).toBe(1000);expect(f.positions).toEqual([1000]);
 });
 
-test("synthetic idle snap after a forward fold chooses the next item",()=>{
- const timers=useFakeTimers();const f=fixture(createSynthetic,true);const destroy=cleanup;cleanup=()=>{destroy?.();timers.restore();};
+// A wheel on a carousel that lands does not move the strip by its delta: it
+// goes on a spring to the stop ahead. That stop is the end of the home lap
+// here, so the landing is on the fold, and reads as the first item.
+for(const [entry,create] of [["native",createVList],["synthetic",createSynthetic]] as const) test(`${entry}: a wheel that lands across the fold rests on the stop ahead, in the home lap`,()=>{
+ const f=fixture(create,true);
  clock=200;f.ctx.scroll.to(1980);f.move(40);
- expect(f.list.getScrollPosition()).toBe(1020);
- timers.tick(150);
- for(let i=0;i<=4;i++){const pending=[...frames.values()];frames.clear();for(const fn of pending)fn(clock);clock+=16;}
- expect(f.list.getScrollPosition()).toBe(1100);expect(f.list.getCarouselState().index).toBe(1);
+ expect(f.list.getScrollPosition()).toBe(1980);
+ for(let i=0;i<120;i++){clock+=16;const pending=[...frames.values()];frames.clear();for(const fn of pending)fn(clock);}
+ expect(f.list.getScrollPosition()).toBe(1000);expect(f.list.getCarouselState().index).toBe(0);
 });

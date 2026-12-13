@@ -5,12 +5,8 @@ import type { CarouselMethods, CarouselPluginConfig, CarouselState } from '../..
 import type { PluginContext } from '../../src/core/types';
 import { capturePrototypeGeometry } from './geometry';
 
-import { loadDriver } from '../../src/plugins/carousel/input';
-
-// scroll.mode "synthetic" on the vlist entry: the carousel's own switch from its
-// runway to the synthetic handler. With the driver loaded first, every list the
-// fixture makes is synthetic from its first frame, so the suites test that path.
-await loadDriver();
+// The carousel brings its own engine under every entry and every scroll.mode:
+// the three fixtures stay to prove that none of them changes how it behaves.
 const modeSynthetic = ((config, plugins) =>
   native({ ...config, scroll: { ...config.scroll, mode: 'synthetic' } }, plugins)) as typeof native;
 

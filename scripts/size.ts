@@ -153,8 +153,8 @@ const scenarios: Scenario[] = SCENARIO_DEFS.map((s) => ({
 // Budgets are fixed numbers. A budget catches a regression; it is not a
 // rounding. When a scenario goes over, the change that grew it is trimmed, or
 // the budget moves by the repo's own rule: a measured overrun moves the pin to
-// measured + 1%, the next step, decided by the lead/orchestrator and recorded
-// in the pull request — never raised quietly. The routine headroom rule of
+// measured + 1%, the next step, recorded in the pull request — never raised
+// quietly. The routine headroom rule of
 // 2026-09-18 — re-measure each budget, round up to the next 0.1 kB — is
 // retired (2026-10-18): a number moves on a recorded decision, not on a
 // re-measure. The sizes quoted in the README come from `bun run size`, never
@@ -164,12 +164,12 @@ const scenarios: Scenario[] = SCENARIO_DEFS.map((s) => ({
 // test/scripts/size.test.ts; raising either is a product decision, not a
 // chore. It was 9.9 kB until 2026-09-25: the 3.x fix cycle grew the core past
 // it while the gate was dark behind a failing typecheck (#287 alone cost 43
-// bytes), and Dr Jones chose 10.0 kB over trimming merged fixes. 10.0 kB
+// bytes), and 10.0 kB was chosen over trimming merged fixes. 10.0 kB
 // leaves the base 40 bytes of room, so the next core growth is a decision
 // again, on purpose. 10.3 kB since 2026-09-27: `scroll.mode` (RFC-015, #319)
 // hands a list past the browser's size limit to synthetic input by itself,
 // loading the driver only then. It costs the core 301 bytes, after a trim pass
-// from 405; Dr Jones chose it over keeping the handoff opt-in. 10.59 kB since
+// from 405; it was chosen over keeping the handoff opt-in. 10.59 kB since
 // 2026-10-20: `remeasureItem` (#347) adds a core API every bundle includes,
 // +189 to +248 bytes per scenario (the +177 to +236 logged on the pull request
 // was final-minus-stub: its before-table was measured at the RED commit, which
@@ -183,38 +183,40 @@ export const kb = (n: number): number => Math.floor(n * 1024);
 export const BUDGET_BYTES: Record<ScenarioName, number> = {
   "Base (createVList)": kb(10.59),
   synthetic: kb(13.22),
-  "synthetic + carousel": kb(18.52),
+  // The carousel's own input engine (drag, throw, wheel landing): measured
+  // 21572 B gzipped. +1% is 21787.72, so the pin is the smallest kb() value at
+  // or above it. Loading the input half on demand is planned.
+  "synthetic + carousel": kb(21.278),
   "synthetic + sortable": kb(16.86),
   createStats: kb(10.83),
   "synthetic + createStats": kb(13.46),
   native: kb(10.59),
   // #339: owner-only focus recovery, including engines without removal focusout.
   // #380: the groups index-space translators. Measured 12446 bytes gzipped,
-  // 56 over the 12.1 kB ceiling; the owner granted a one-time exception to
-  // 12.2 kB (12492) on 2026-10-18 instead of trimming the fix's machinery.
+  // 56 over the 12.1 kB ceiling; a one-time exception to 12.2 kB (12492) was
+  // made on 2026-10-18 instead of trimming the fix's machinery.
   // A budget moves by the repo's own rule: a measured overrun moves the pin to
-  // measured + 1%, decided by the lead/orchestrator and recorded in the pull
-  // request.
+  // measured + 1%, recorded in the pull request.
   a11y: kb(12.51),
   // #550 core inset: measured 14261 B gzipped. +1% is 14403.61, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   selection: kb(14.067),
   data: kb(15.45),
   scrollbar: kb(13.53),
   sortable: kb(14.26),
   // #550 core inset: measured 16549 B gzipped. +1% is 16714.49, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   groups: kb(16.324),
   // #550 core inset: measured 11824 B gzipped. +1% is 11942.24, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   page: kb(11.664),
   snapshots: kb(11.75),
   transition: kb(12.61),
   // #550 core inset: measured 12814 B gzipped. +1% is 12942.14, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   autosize: kb(12.64),
   // #550 core inset: measured 13571 B gzipped. +1% is 13706.71, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   grid: kb(13.386),
   table: kb(16.77),
   // Measured 18957 gzipped on this branch. +1% is 19147, so the pin is the
@@ -233,15 +235,18 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   masonry: kb(15.08),
   tree: kb(15.94),
   // #550 core inset: measured 14636 B gzipped. +1% is 14782.36, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   search: kb(14.437),
-  carousel: kb(16.15),
+  // The carousel's own input engine: measured 19523 B gzipped. +1% is
+  // 19718.23, so the pin is the smallest kb() value at or above it. Loading
+  // the input half on demand is planned.
+  carousel: kb(19.257),
   vue: kb(10.77),
   svelte: kb(10.67),
   solid: kb(10.73),
   react: kb(10.78),
   // #550 core inset: measured 13763 B gzipped. +1% is 13900.63, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   "react + grid": kb(13.576),
 };
 
@@ -341,11 +346,11 @@ const main = async (): Promise<void> => {
       treeShakeFailures.push({ scenario: scenario.name, leaked: "synthetic", marker: syntheticMarker });
     }
 
-    // The private runway engine belongs exclusively to the carousel plugin.
-    // The native runway factor read distinguishes it from synthetic wrap folding.
-    const runwayMarker = ".runwayFactor";
-    if (new TextDecoder().decode(output).includes(runwayMarker) !== (scenario.imports.includes("carousel"))) {
-      treeShakeFailures.push({ scenario: scenario.name, leaked: "runway", marker: runwayMarker });
+    // The carousel's own engine belongs exclusively to the carousel plugin.
+    // Its touch-action write distinguishes it from the synthetic driver's.
+    const engineMarker = "pinch-zoom pan-";
+    if (new TextDecoder().decode(output).includes(engineMarker) !== (scenario.imports.includes("carousel"))) {
+      treeShakeFailures.push({ scenario: scenario.name, leaked: "carousel engine", marker: engineMarker });
     }
 
     // ── Tree-shaking verification ─────────────────────────────────

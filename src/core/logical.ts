@@ -3,7 +3,7 @@
  *
  * A handler that owns the logical position itself, instead of reading it from
  * a native scroll offset: the synthetic driver (`scroll.mode`, RFC-014/015) and
- * the carousel's wrap runway. Both render through `state.baseOffset`: items are
+ * the carousel's own engine. Both render through `state.baseOffset`: items are
  * placed at `getOffset(index) - baseOffset`, so the content element never has
  * to be as large as the list.
  */
@@ -66,8 +66,6 @@ export interface LogicalScrollConfig {
   readonly scrollTarget?: EventTarget;
   /** Main-axis padding folded into the virtual total (matches native content sizing). */
   readonly mainAxisPadding: number;
-  /** Runway size as a multiple of the viewport (defaults to RUNWAY_FACTOR). */
-  readonly runwayFactor?: number;
   /** Infinite-loop config (carousel). When set, the logical position wraps by
    *  whole laps toward `home` instead of clamping to a maximum. */
   readonly wrap?: WrapConfig;

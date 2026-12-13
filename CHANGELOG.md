@@ -11,9 +11,32 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+A carousel is dragged and thrown like a Material 3 carousel: it follows the hand, a release at speed goes to a slide ahead, a slow one settles on the nearest, and the wheel lands on a slide without being pulled back. The Material 3 layouts are an opt-in feature.
+
+Who is affected: every list using `carousel()`. It takes its input on its own engine under every `scroll.mode`, a `"full"` slide keeps its size on its way out, a click on a slide brings it forward, and `next()`, `prev()` and the arrow keys ride a spring unless a duration or an easing is set. `carousel()` grows from 16.0 KB to 19.2 KB gzipped. Lists using `search()` with a hidden bar get the fix below.
+
+### Added
+
+- `carousel()` follows a mouse, a finger or a pen along its axis. A release at 400 px/s or more is a throw to a slide ahead: one slide where a single slide shows, as many as the speed carries where several do. A slower release settles on the nearest slide on a spring without bounce. A press on a moving carousel stops it, and the click that ends a drag or a catch does not reach the slide. A finger that goes across the axis pans the page.
+- A click on a slide other than the current one brings it forward, where the carousel lands on slides (`snap`). Clicks in a row go on to the last slide clicked, at the speed the carousel has; a press held on its way there, or a drag, still takes it.
+- `carousel({ features: [carouselKeylines()] })` lays `"multi"`, `"hero"` and `"hero-center"` out on Material 3 keylines: large, medium and small slides fitted to the container, each changing size as it moves, a small slide 40 to 56 px wide unless `peek` sets it. Under `"uncontained"` the slides keep the size the list gives them. With `prefers-reduced-motion` every slide is one size and nothing animates. Without the feature these names keep their slot presets.
+- `carousel({ wheel: true })` lets a vertical mouse wheel turn a horizontal carousel. It is off by default: that wheel scrolls the page past the carousel.
+- The root has the class `vlist--draggable`, and `vlist--dragging` during a drag; `vlist/styles/carousel` shows a grab cursor for them.
+- Types `CarouselFeature`, `CarouselHost` and `CarouselLayout`, for a feature of one's own.
+
 ### Changed
 
+- `carousel()` runs on its own input engine under every `scroll.mode` and every entry, `vlist/synthetic` included. Nothing scrolls natively along its axis, and it no longer loads the synthetic driver. `scroll: { mode: "synthetic" }` still reports `scroll:mode`.
+- The wheel along the axis of a carousel that lands on slides: the deltas of one gesture add up and the carousel goes on a spring to the slide they reach, the first one in its way however little the wheel turned. It used to follow each delta and settle on the nearest slide once the wheel was silent, which pulled a small turn back to where it started. A carousel with `snap: false` still follows the wheel.
+- `variant: "full"`: a slide stays as long as the container while the next one pushes it out, `gap` apart, and each shows its text as much as it is in view. The leaving slide used to shrink to nothing as the next one grew. A preset registered over `"full"` with `registerPreset` is still what lays the slides out.
+- `next()`, `prev()`, `goTo()` and the arrow keys, when they animate, move on the same spring as a release, and a second call on the way goes on to the next slide without stopping. With `snapDuration` or `snapEasing` set, or a `duration` passed, they keep that timing.
+- The viewport of a carousel sets `touch-action` (`pinch-zoom pan-y` for a horizontal one) and `user-select: none`, so a drag selects no text.
 - With the search bar hidden (`position: "none"`), a printable key is ignored once the query matches nothing, so one Backspace brings the list back.
+- Sizes: `carousel()` is 19677 bytes gzipped (budget 19719, was 16537) and `vlist/synthetic` + `carousel()` 21744 (budget 21788, was 18964), for the input engine. Loading the input half on demand is planned.
+
+### Fixed
+
+- A carousel with no size along its axis (a closed tab, a hidden panel) keeps the slide it is on and is laid out for its container when it is shown. `"hero"` and `"hero-center"` used to stay blank after being hidden, with a position that was not a number.
 
 ## [3.9.1] - 2026-12-11
 

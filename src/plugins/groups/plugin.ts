@@ -117,7 +117,7 @@ export function groups<T extends VListItem = VListItem>(
   let lastScrollPosition = -1;
   let lastContainerSize = -1;
   // RFC-012: item transforms are `offset - baseOffset`. baseOffset shifts with
-  // a logical handler (synthetic input, a runway rebase), so on a change every already-rendered item
+  // a logical handler (synthetic input, a carousel's fold), so on a change every already-rendered item
   // must be repositioned — not just newly added ones. Tracks the last rendered
   // baseOffset to detect that. Stays 0 in native mode (no extra work).
   let lastRenderBaseOffset = 0;

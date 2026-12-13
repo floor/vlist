@@ -344,7 +344,7 @@ describe("scroll.mode where input is fixed", () => {
     }
   });
 
-  it("carousel() owns its input already (the runway): no handoff", async () => {
+  it("carousel() owns its input already (its own engine): no handoff", async () => {
     const f = make(10, "native", [carousel()]);
     try {
       await wait(50);
@@ -354,19 +354,27 @@ describe("scroll.mode where input is fixed", () => {
     }
   });
 
-  it('carousel() with "synthetic" runs on the synthetic handler, with no scrollbar', async () => {
-    // The switch from the runway is the carousel's (test/plugins/carousel/input.test.ts);
-    // here the list ends synthetic whichever way it got there.
-    const f = make(10, "synthetic", [carousel()]);
-    try {
-      await f.until(true);
-      expect(f.viewport.style.touchAction).toBe("pan-x pinch-zoom");
-      // An endless loop has no position for a scrollbar to show.
-      expect(f.list.element.parentElement!.querySelectorAll(".vlist-scrollbar")).toHaveLength(0);
-    } finally {
-      f.destroy();
-    }
-  });
+  // A carousel brings its own engine: nothing scrolls natively under any mode,
+  // and no mode hands it over to the synthetic driver.
+  for (const mode of ["native", "auto", "synthetic"] as const) {
+    it(`carousel() with "${mode}" runs on its own engine, with no scrollbar`, async () => {
+      const f = make(10, mode, [carousel()]);
+      try {
+        expect(f.synthetic()).toBe(true);
+        expect(f.viewport.style.overflowY).toBe("hidden");
+        // Across the axis a finger pans the page; along it, it is the carousel's.
+        expect(f.viewport.style.touchAction).toBe("pinch-zoom pan-x");
+        // The driver has nothing to take over: no swap follows, and no error.
+        await wait(30);
+        expect(f.viewport.style.touchAction).toBe("pinch-zoom pan-x");
+        expect(f.errors).toEqual([]);
+        // An endless loop has no position for a scrollbar to show.
+        expect(f.list.element.parentElement!.querySelectorAll(".vlist-scrollbar")).toHaveLength(0);
+      } finally {
+        f.destroy();
+      }
+    });
+  }
 
   it("the vlist/synthetic entry is synthetic whatever the mode", async () => {
     const container = createContainer({ width: 300, height: VIEWPORT });

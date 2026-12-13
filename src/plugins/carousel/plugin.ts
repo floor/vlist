@@ -10,8 +10,8 @@
  * Implementation: the virtual index space is three laps — the home lap
  * plus one lap of margin on each side. Overscan before index 0 and the
  * shortest-path snap both reach into the neighbouring lap, and the engine
- * has no negative indices. The runway handler folds the logical position
- * back toward the home lap as soon as it leaves it. Items are mapped via
+ * has no negative indices. The carousel's engine (./handler) folds the
+ * logical position back toward the home lap as soon as it leaves it. Items are mapped via
  * modulo so virtual index 17 with 16 real items → item 1. The scroll
  * starts in the home lap.
  *
@@ -37,11 +37,11 @@ import type { VListItem } from "../../types";
 import type { VListPlugin, PluginContext } from "../../core/types";
 import type { EngineState } from "../../core/state";
 import type { SizeCache } from "../../core/sizes";
-import { createRunwayHandler } from "../../core/runway";
-import { startSyntheticCarousel } from "./input";
+import { createCarouselHandler, type CarouselEngine, type CarouselEngineOwner } from "./handler";
 import { createLayoutEngine } from "./engine";
+import type { CarouselFeature, CarouselHost, CarouselLayout } from "./host";
 import type { SlotConfig, SlotConfigResolver, TextFade } from "./presets";
-import { resolvePreset, hasSlots } from "./presets";
+import { resolvePreset, hasSlots, getPreset, full } from "./presets";
 
 // =============================================================================
 // Config
@@ -81,6 +81,18 @@ export interface CarouselPluginConfig {
    */
   cornerRadius?: number;
   gap?: number;
+  /**
+   * Let a vertical mouse wheel turn a horizontal carousel (default: false).
+   * Off, that wheel scrolls the page past the carousel, as over any
+   * horizontal scroller. A wheel or a swipe along the carousel's own axis
+   * always turns it.
+   */
+  wheel?: boolean;
+  /**
+   * Optional capabilities, each a function exported beside `carousel()`:
+   * `carouselKeylines()` lays the slides out on Material 3 keylines.
+   */
+  features?: readonly CarouselFeature[];
 }
 
 export interface CarouselState {
@@ -163,6 +175,8 @@ export function carousel<T extends VListItem = VListItem>(
   const snapDirectional = config?.snapDirection ?? true;
   const snapDuration = config?.snapDuration ?? 400;
   const snapEasing = config?.snapEasing;
+  // With no timing of the caller's, a programmatic move rides the spring a release settles on.
+  const springNav = config?.snapDuration === undefined && snapEasing === undefined;
   const initialIndex = config?.initialIndex ?? 0;
   const peekConfig = config?.peek ?? "auto";
 
@@ -170,6 +184,11 @@ export function carousel<T extends VListItem = VListItem>(
   let scroll: PluginContext<T>["scroll"];
   let sizeCache: SizeCache;
   let storedCtx: PluginContext<T> | null = null;
+  /**
+   * The carousel's own engine (./handler): drag, throw and landing. Null only
+   * under the deprecated vlist/synthetic entry, which brings its own handler.
+   */
+  let engine: CarouselEngine | null = null;
   // A replacement list can install this same plugin before the old list is
   // destroyed. Only the install that still owns the context may clear it.
   let installs = 0;
@@ -251,7 +270,9 @@ export function carousel<T extends VListItem = VListItem>(
    */
   function fitMargin(): boolean {
     const step = stepSizes[0] ?? stepSize;
-    const need = lapSize > 0 ? Math.max(MIN_MARGIN, Math.ceil((engineState.containerSize + step) / lapSize)) : MIN_MARGIN;
+    // A feature's layout can show slides from further along the strip than the container is long.
+    const reach = Math.max(engineState.containerSize, laid ? laid.reach : 0);
+    const need = lapSize > 0 ? Math.max(MIN_MARGIN, Math.ceil((reach + step) / lapSize)) : MIN_MARGIN;
     if (need === margin) return false;
     margin = need;
     virtualTotal = realTotal * laps();
@@ -336,15 +357,102 @@ export function carousel<T extends VListItem = VListItem>(
   }
 
   // Rebasing (folding the logical position back toward the home lap) and the
-  // smooth-scroll animation both live in the runway handler (core/runway) — the
-  // carousel only computes targets and lets the handler do the scrolling.
+  // smooth-scroll animation both live in the engine (./handler) — the plugin
+  // only computes targets and lets the engine do the scrolling.
   function smoothScrollTo(target: number, duration: number): void {
     // Every programmatic snap passes here, so this is where its deadline is set.
     snapUntil = performance.now() + duration;
-    storedCtx?.scroll.smoothTo(target, duration, snapEasing);
+    if (engine && springNav && duration === snapDuration) engine.springTo(target);
+    else storedCtx?.scroll.smoothTo(target, duration, snapEasing);
   }
 
+  /**
+   * Before a move to another slide. The carousel's own engine takes the new
+   * place on its way, at the speed it has: stopping it first would start every
+   * click or call in a row from rest.
+   */
+  function halt(): void {
+    if (!engine) storedCtx?.scroll.cancel();
+  }
+
+  /** The last stop at or before a position; a stop missed by a hair is that stop. */
+  function virtualIndexBefore(pos: number): number {
+    const { vi, frac } = decomposeScroll(pos);
+    return frac > 1 - 1e-6 ? vi + 1 : vi;
+  }
+
+  /** What the carousel's own engine asks and tells (./handler). */
+  const owner: CarouselEngineOwner = {
+    snap: snapEnabled,
+    crossWheel: config?.wheel === true,
+    stops: {
+      nearest: (position: number): number => scrollPositionForVirtual(virtualIndexAtScroll(position)),
+      before: (position: number): number => scrollPositionForVirtual(virtualIndexBefore(position)),
+      next: (stop: number, way: number): number => scrollPositionForVirtual(virtualIndexAtScroll(stop) + way),
+      ahead(position: number, way: number, travel: number): number {
+        // Whole steps from the stop behind: the part of a step already dragged does not count.
+        const page = virtualIndexBefore(position);
+        let vi: number;
+        if (way > 0) {
+          const from = scrollPositionForVirtual(page);
+          vi = page + 1;
+          for (let i = 1; i < realTotal && scrollPositionForVirtual(vi + 1) - from <= travel; i++) vi++;
+        } else {
+          const from = scrollPositionForVirtual(page + 1);
+          vi = page;
+          for (let i = 1; i < realTotal && from - scrollPositionForVirtual(vi - 1) <= travel; i++) vi--;
+        }
+        return scrollPositionForVirtual(vi);
+      },
+    },
+    // One slide fills most of the strip: a throw goes one stop, however fast.
+    single: (): boolean => laid ? laid.single : realTotal > 0 && (lapSize / realTotal) * 2 > engineState.containerSize,
+    onTarget(stop: number): void {
+      const vi = virtualIndexAtScroll(stop);
+      intendedVi = vi;
+      const index = logicalIndexOf(vi);
+      if (index === currentIndex) return;
+      currentIndex = index;
+      storedCtx?.emitter.emit("carousel:change", { index, scrollPosition: scroll.getPixelEquivalent() });
+    },
+    onHold(): void {
+      intendedVi = null;
+      snapUntil = 0;
+    },
+    onDrag(dragging: boolean): void {
+      storedCtx?.dom.root.classList.toggle(`${prefix}--dragging`, dragging);
+    },
+  };
+
   let layoutEngine: ReturnType<typeof createLayoutEngine> | null = null;
+  /** What the features see of this carousel; one per list, made at setup. */
+  let host: CarouselHost<T> | null = null;
+  /** The layout a feature gives the strip, when one does; null for the plugin's own. */
+  let laid: CarouselLayout | null = null;
+
+  /**
+   * Asks the features for a layout; `"full"` has one of its own. True when it
+   * sets the pitch: there is then nothing more to resolve. A layout without a
+   * pitch leaves the slides the sizes the list gives them.
+   */
+  function resolveLaid(containerSize: number): boolean {
+    laid = host?.layout?.(containerSize)
+      // A full slide is as long as the container and keeps that size on its way
+      // out: the next one pushes it, a gap apart. A preset registered over
+      // "full" is the application's own layout, and is left to the slots.
+      ?? (variant === "full" && containerSize > 0 && getPreset("full") === full
+        ? { pitch: containerSize + gapPx, reach: 0, single: true }
+        : null);
+    if (!laid || laid.pitch <= 0) return false;
+    // A slide that keeps its size shows its text as much as it is in view: the
+    // one coming in is not blank until it lands.
+    if (!laid.paint) textFade = "viewport";
+    layoutEngine = null;
+    stepSize = laid.pitch;
+    buildStepCache(Array.from({ length: Math.max(1, realTotal) }, () => stepSize));
+    isVariableWidth = false;
+    return true;
+  }
 
   /** The virtual window: the wrap that makes this a carousel. Once, when the total is known. */
   function installWindow(): void {
@@ -397,7 +505,7 @@ export function carousel<T extends VListItem = VListItem>(
       // there" must not use. data() publishes the same answer the same way.
       ctx.hooks.method("_getTotal", ownGetTotal);
 
-      // Route scroll through the runway handler in wrap mode: the logical
+      // Route scroll through the engine in wrap mode: the logical
       // position never clamps, and the handler folds it back toward the
       // home lap as soon as it leaves it. The carousel's modulo getItemFn
       // maps the shifted virtual indices to identical real items at identical
@@ -410,12 +518,13 @@ export function carousel<T extends VListItem = VListItem>(
         onFold(shift: number) {
           if (intendedVi !== null) intendedVi -= Math.round(shift / lapSize) * realTotal;
         },
-      }, ctx.config.scrollMode === "synthetic"
-        // The runway until the synthetic driver loads, then the driver (./input).
-        ? (config) => startSyntheticCarousel(config,
-          () => ctx.emitter.emit("scroll:mode", { mode: "synthetic" }),
-          (error) => ctx.emitter.emit("error", { error, context: "scroll:mode" }))
-        : createRunwayHandler);
+      // The carousel's own engine, under every `scroll.mode`: it owns the
+      // hand, the wheel and the landing (./handler). There is no native scroller.
+      }, (config) => {
+        ctx.dom.root.classList.add(`${prefix}--draggable`);
+        if (ctx.config.scrollMode === "synthetic") ctx.emitter.emit("scroll:mode", { mode: "synthetic" });
+        return (engine = createCarouselHandler(config, owner));
+      });
 
       initialScrollPending = true;
   }
@@ -454,7 +563,7 @@ export function carousel<T extends VListItem = VListItem>(
     // says what one is, and a slot preset already knows its step.
     if (stepSize <= 0 && !isVariableWidth) {
       const rawSpec = storedCtx.sizes.rawSpec;
-      stepSize = layoutEngine ? layoutEngine.stepSize : typeof rawSpec === "number" ? rawSpec : 0;
+      stepSize = layoutEngine ? layoutEngine.stepSize : typeof rawSpec === "number" ? rawSpec + (laid ? gapPx : 0) : 0;
       if (stepSize <= 0) return;
       stepSizes = [];
     }
@@ -501,7 +610,9 @@ export function carousel<T extends VListItem = VListItem>(
 
     const focalWidth = layoutEngine ? (layoutEngine.slotWidths[layoutEngine.focalSlot] ?? 0) : 0;
 
-    if (layoutEngine) {
+    if (laid?.paint) {
+      laid.paint(pos, scrollTop, focalVi);
+    } else if (layoutEngine) {
       const anchor = pos + layoutEngine.getAnchorOffset(focalVi, frac);
 
       for (let k = 0; k < engineState.visibleCount; k++) {
@@ -696,8 +807,16 @@ export function carousel<T extends VListItem = VListItem>(
       const containerSize = engineState.containerSize;
       layoutContainerSize = containerSize;
       const peekResolved = resolvePeekSize(containerSize);
-      const presetResult = resolveSlots(containerSize, peekResolved);
-      if (hasSlots(presetResult)) {
+      host = { ctx, state: engineState, config: config ?? {}, variant, gap: gapPx, peek: resolvePeekSize, focus: syncVisibleFocus };
+      for (const feature of config?.features ?? []) feature(host);
+      const pitched = resolveLaid(containerSize);
+      // A carousel created with no size along its axis (a closed tab) is laid
+      // out by its first resize: until then a slide keeps the size the list
+      // gives it, so the position and the index stay numbers.
+      const presetResult = laid || !(containerSize > 0) ? null : resolveSlots(containerSize, peekResolved);
+      if (pitched) {
+        // A feature laid the strip out: nothing more to resolve.
+      } else if (hasSlots(presetResult)) {
         textFade = presetResult.textFade ?? "role";
         layoutEngine = createLayoutEngine({
           slots: presetResult.slots,
@@ -716,7 +835,8 @@ export function carousel<T extends VListItem = VListItem>(
         isVariableWidth = true;
       } else {
         textFade = presetResult?.textFade ?? "viewport";
-        stepSize = baseItemSize;
+        // Under a feature's layout a slide keeps the size the list gives it: the gap is between slides, not taken from them.
+        stepSize = laid && baseItemSize > 0 ? baseItemSize + gapPx : baseItemSize;
         buildStepCache(Array.from({ length: Math.max(1, realTotal) }, () => stepSize));
         isVariableWidth = false;
       }
@@ -737,7 +857,7 @@ export function carousel<T extends VListItem = VListItem>(
         const smooth = options?.behavior !== "auto";
         const dur = options?.duration ?? snapDuration;
 
-        storedCtx!.scroll.cancel();
+        halt();
         const baseVi = getBaseVi();
         const targetVi = baseVi + s;
         intendedVi = targetVi;
@@ -762,7 +882,7 @@ export function carousel<T extends VListItem = VListItem>(
         const smooth = options?.behavior !== "auto";
         const dur = options?.duration ?? snapDuration;
 
-        storedCtx!.scroll.cancel();
+        halt();
         const baseVi = getBaseVi();
         const targetVi = baseVi - s;
         intendedVi = targetVi;
@@ -796,7 +916,7 @@ export function carousel<T extends VListItem = VListItem>(
           return;
         }
 
-        storedCtx!.scroll.cancel();
+        halt();
 
         if (direction === "forward" || direction === "backward") {
           const delta = shortestPath(currentIndex, target,
@@ -887,6 +1007,32 @@ export function carousel<T extends VListItem = VListItem>(
         },
       });
 
+      // ── A click on a slide brings it forward ───────────────────
+
+      // The click after a drag or a catch never gets here: the engine takes
+      // it on the viewport. A strip with nothing to land on stays where it is.
+      ctx.hooks.onClick((event: MouseEvent): void => {
+        if (!snapEnabled || realTotal <= 1 || !storedCtx) return;
+        const target = event.target as Node | null;
+        if (!target) return;
+        for (let k = 0; k < engineState.visibleCount; k++) {
+          // The element's own virtual index: the slide clicked, not its twin a lap away.
+          const vi = engineState.visibleIndices[k]!;
+          const el = storedCtx.dom.renderedElement(vi);
+          if (!el || !el.contains(target)) continue;
+          if (vi === getBaseVi()) return;
+          halt();
+          const prevIndex = currentIndex;
+          intendedVi = vi;
+          currentIndex = logicalIndexOf(vi);
+          smoothScrollTo(scrollPositionForVirtual(vi), snapDuration);
+          if (currentIndex !== prevIndex) {
+            storedCtx.emitter.emit("carousel:change", { index: currentIndex, scrollPosition: scroll.getPixelEquivalent() });
+          }
+          return;
+        }
+      });
+
       // ── Built-in keyboard navigation ──────────────────────────
 
       if (!ctx.dom.content.getAttribute("tabindex")) {
@@ -924,7 +1070,10 @@ export function carousel<T extends VListItem = VListItem>(
       ctx.hooks.onDestroy(() => {
         installs = Math.max(0, installs - 1);
         localCtx.scroll.cancel();
-        if (storedCtx === localCtx) storedCtx = null;
+        if (storedCtx === localCtx) {
+          storedCtx = null;
+          engine = null;
+        }
       });
     },
 
@@ -939,9 +1088,16 @@ export function carousel<T extends VListItem = VListItem>(
       onResize(): void {
         if (!storedCtx) return;
         const containerSize = engineState.containerSize;
-        if (Math.abs(containerSize - layoutContainerSize) < 1) return;
+        // Hidden, it keeps the layout it had and the slide it is on.
+        if (!(containerSize > 0) || Math.abs(containerSize - layoutContainerSize) < 1) return;
         layoutContainerSize = containerSize;
-        const preset = resolveSlots(containerSize, resolvePeekSize(containerSize));
+        if (resolveLaid(containerSize)) {
+          // Re-anchor on the same slide in the feature's new layout.
+          fitMargin();
+          reanchor();
+          return;
+        }
+        const preset = laid ? null : resolveSlots(containerSize, resolvePeekSize(containerSize));
         if (!hasSlots(preset)) {
           if (windowInstalled && fitMargin()) reanchor();
           return;
@@ -957,7 +1113,7 @@ export function carousel<T extends VListItem = VListItem>(
         if (fitMargin()) engineState.totalItems = virtualTotal;
 
         // Re-anchor in the home lap using the new step widths. Mark the
-        // target before refreshing the runway so intermediate commits cannot
+        // target before refreshing the engine so intermediate commits cannot
         // interpret old pixels as a different focal item.
         intendedVi = virtualIndexOf(currentIndex);
         lastDirection = 0;

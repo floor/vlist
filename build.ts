@@ -355,8 +355,8 @@ export async function build(options: BuildOptions = {}): Promise<void> {
       if (new TextDecoder().decode(bytes).includes("pan-x pinch-zoom") !== (name.startsWith("synthetic"))) {
         throw new Error(`Unexpected synthetic driver presence in ${name}`);
       }
-      if (new TextDecoder().decode(bytes).includes(".runwayFactor") !== imports.includes("carousel")) {
-        throw new Error(`Unexpected private runway presence in ${name}`);
+      if (new TextDecoder().decode(bytes).includes("pinch-zoom pan-") !== imports.includes("carousel")) {
+        throw new Error(`Unexpected carousel engine presence in ${name}`);
       }
       const compressed = Bun.gzipSync(bytes);
       sizes[name] = {

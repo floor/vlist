@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carousel: drag, throw and landing</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.4 system-ui, sans-serif; }
+  body { margin: 16px; background: Canvas; color: CanvasText; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
+  header strong { font-size: 16px; }
+  .cases { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 24px; }
+  .case h2 { font-size: 14px; margin: 0 0 2px; }
+  .case p { margin: 0 0 8px; color: GrayText; font-size: 12px; }
+  .case output { display: block; margin-top: 6px; font: 12px/1.5 ui-monospace, monospace; color: GrayText; }
+  .host { width: 100%; height: 220px; }
+  .host.tall { height: 420px; max-width: 320px; }
+  .vlist { border: 0; background: transparent; }
+  .slide { --vlist-carousel-radius: 28px; display: grid; place-items: center; color: #fff; font: 600 40px/1 system-ui, sans-serif; }
+  .slide span { text-shadow: 0 1px 4px rgb(0 0 0 / 0.4); }
+  .controls { display: flex; gap: 8px; margin-top: 6px; }
+  button { font: inherit; }
+</style>
+</head>
+<body>
+<header>
+  <strong>Carousel: drag, throw and landing</strong>
+  <label><input id="slots" type="checkbox"> slot presets (without the carouselKeylines() feature)</label>
+  <label><input id="wheel" type="checkbox"> a vertical wheel turns the horizontal carousels (the wheel option, off by default)</label>
+</header>
+<p>Drag with a mouse or a finger and let go: slow, it settles on the nearest slide; fast, it is thrown to a slide ahead.
+Press a moving strip to catch it. Click a slide to bring it forward; the click that ends a drag does nothing. The wheel and the arrow keys land on slides too.</p>
+
+<div class="cases" id="cases"></div>
+
+<script type="module">
+// test/pages/ is two levels under the repo root, so this is the repo's own build.
+const base = "../../dist/";
+for (const css of ["vlist.css", "vlist-carousel.css"]) {
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = base + css;
+  document.head.append(link);
+}
+const { createVList, carousel, carouselKeylines } = await import(base + "index.js");
+// ?layout=slots shows the slot presets, without the Material keylines feature.
+const query = new URLSearchParams(location.search);
+const slots = query.get("layout") === "slots";
+// ?wheel=on lets a vertical wheel turn the horizontal carousels.
+const wheel = query.get("wheel") === "on";
+const features = slots ? [] : [carouselKeylines()];
+const toggle = document.getElementById("slots");
+const wheelToggle = document.getElementById("wheel");
+toggle.checked = slots;
+wheelToggle.checked = wheel;
+const reload = () => {
+  const next = new URLSearchParams();
+  if (toggle.checked) next.set("layout", "slots");
+  if (wheelToggle.checked) next.set("wheel", "on");
+  location.search = next.toString();
+};
+toggle.addEventListener("change", reload);
+wheelToggle.addEventListener("change", reload);
+
+const CASES = [
+  { id: "full", title: "full", note: "One slide at a time: a throw goes one slide, however fast.", options: { variant: "full", gap: 8 } },
+  { id: "hero", title: "hero", note: "One large slide and a peek of the next.", options: { variant: "hero", gap: 8 } },
+  { id: "hero-center", title: "hero-center", note: "The large slide between two peeks.", options: { variant: "hero-center", gap: 8 } },
+  { id: "multi", title: "multi", note: "Several slides: a fast throw passes more than one.", options: { variant: "multi", gap: 8 } },
+  { id: "uncontained", title: "uncontained", note: "Slides of one size.", options: { variant: "uncontained", gap: 8 } },
+  { id: "free", title: "free (no snap)", note: "Nothing to land on: it coasts as far as its speed carries it.", options: { variant: "free", gap: 8 }, width: 180 },
+  { id: "vertical", title: "full, vertical", note: "The same along the other axis.", options: { variant: "full", gap: 8 }, vertical: true },
+];
+
+const hue = (id) => (id * 47) % 360;
+const template = (item) =>
+  `<div class="vlist-carousel-slide slide" style="background: linear-gradient(135deg, hsl(${hue(item.id)} 70% 45%), hsl(${hue(item.id) + 40} 70% 30%))"><span>${item.id + 1}</span></div>`;
+
+window.lists = {};
+const cases = document.getElementById("cases");
+for (const spec of CASES) {
+  const section = document.createElement("section");
+  section.className = "case";
+  section.innerHTML = `<h2>${spec.title}</h2><p>${spec.note}</p><div id="${spec.id}" class="host${spec.vertical ? " tall" : ""}"></div>
+    <div class="controls"><button data-do="prev">Prev</button><button data-do="next">Next</button><button data-do="first">Go to 1</button></div><output></output>`;
+  cases.append(section);
+  const host = section.querySelector(".host");
+  const output = section.querySelector("output");
+  const list = createVList({
+    container: host,
+    orientation: spec.vertical ? "vertical" : "horizontal",
+    items: Array.from({ length: 12 }, (_, id) => ({ id })),
+    item: { height: spec.vertical ? 420 : 220, width: spec.width ?? 240, template },
+  }, [carousel({ ...spec.options, features, wheel })]);
+  window.lists[spec.id] = list;
+  const show = () => {
+    const state = list.getCarouselState();
+    output.textContent = `slide ${state.index + 1} · position ${state.scrollPosition.toFixed(1)}`;
+  };
+  list.on("scroll", show);
+  list.on("carousel:change", show);
+  show();
+  section.querySelector(".controls").addEventListener("click", (event) => {
+    const action = event.target.dataset.do;
+    if (action === "next") list.next();
+    else if (action === "prev") list.prev();
+    else if (action === "first") list.goTo(0, { behavior: "smooth" });
+  });
+}
+window.ready = true;
+</script>
+</body>
+</html>

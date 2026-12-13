@@ -6,9 +6,9 @@
  * virtual index) lets the next commit find them instead of releasing,
  * re-templating and re-inserting the viewport. Lives here — not in pipeline
  * or create — so a native list that never wraps does not import it (the
- * carousel runway pulls it). The synthetic handler imports it because wrap
- * folds for that entry go through commit(), not wrapRebase; putting the
- * import in create.ts would charge every native list.
+ * carousel's engine pulls it). The synthetic handler imports it for a wrap
+ * that runs on it; putting the import in create.ts would charge every
+ * native list.
  *
  * Shifted with the fold: the typed-array window (`shiftWindow`), carousel
  * `intendedVi`, velocity `_lp`, `lastEventScrollPos`, `id` (virtual index),
