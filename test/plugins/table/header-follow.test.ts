@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
-import { syncTableScrollRange } from "../../../src/plugins/table/timeline";
+import { syncTableScrollRange, tableScrollTimeline } from "../../../src/plugins/table/timeline";
 
 const cssPath = join(import.meta.dir, "../../..", "src/styles/vlist-table.css");
 
@@ -32,6 +32,28 @@ test("syncTableScrollRange writes the viewport's scroll range and the classic gu
     syncTableScrollRange(host, viewport);
     expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
     expect(host.style.getPropertyValue("--vlist-table-gutter")).toBe("15px");
+  } finally {
+    unregisterDOM();
+  }
+});
+
+test("tableScrollTimeline answers once", () => {
+  const first = tableScrollTimeline();
+  expect(tableScrollTimeline()).toBe(first);
+  expect(typeof first).toBe("boolean");
+});
+
+test("syncTableScrollRange clamps when nothing overflows", () => {
+  registerDOM();
+  try {
+    const host = document.createElement("div");
+    const viewport = document.createElement("div");
+    Object.defineProperty(viewport, "scrollWidth", { value: 100 });
+    Object.defineProperty(viewport, "clientWidth", { value: 300 });
+    Object.defineProperty(host, "clientWidth", { value: 200 });
+    syncTableScrollRange(host, viewport);
+    expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("0px");
+    expect(host.style.getPropertyValue("--vlist-table-gutter")).toBe("0px");
   } finally {
     unregisterDOM();
   }
