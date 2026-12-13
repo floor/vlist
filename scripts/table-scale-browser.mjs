@@ -114,6 +114,19 @@ try {
     await tab.waitForFunction(() => window.ready === true, { timeout: 900_000 });
     const pageToReadyMs = Date.now() - startedAt;
     const firstFrameMs = await tab.evaluate(() => window.firstFrameMs);
+    // The synthetic driver is a separate chunk, loaded on first need: give the
+    // swap time to happen and record whether it did, and after how long.
+    const swapStartedAt = Date.now();
+    let swapWaitMs = null;
+    try {
+      await tab.waitForFunction(
+        () => window.probe().modes.length > 0 || window.probe().customScrollbar,
+        { timeout: 10_000, polling: 50 },
+      );
+      swapWaitMs = Date.now() - swapStartedAt;
+    } catch {
+      swapWaitMs = null;
+    }
     const before = await tab.evaluate(() => window.probe());
     const heapAfterRender = await heapMB(cdp);
 
@@ -142,6 +155,7 @@ try {
       scrollFps: fps,
       modes: before.modes,
       customScrollbar: before.customScrollbar,
+      swapWaitMs,
       contentHeight: before.contentHeight,
       viewportScrollTopAfter: after.viewportScrollTop,
       rowsInDom: before.rowsInDom,
