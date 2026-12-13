@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+A table looks and scrolls as it did before 3.9.1: the vertical scrollbar starts below the header, a column's line runs the full height of its row, and the header keeps up with a sideways scroll, now moved by the browser's compositor where it can be. Svelte 5 gets an attachment next to the action.
+
+Who is affected: every list using `table()`, above all with pinned columns, `groups()`, `page()`, or a classic scrollbar (Windows). Svelte 5 apps can use `{@attach vlistAttachment(...)}` from `vlist/svelte/attach` (Svelte 5.32 or later); `use:vlist` from `vlist/svelte` is unchanged for Svelte 4. Sizes: `table()` goes from 16,981 to 17,250 bytes gzipped, with `columnPin()` from 18,924 to 19,232 and with `columnReorder()` from 19,296 to 19,544; the base goes from 10,703 to 10,677; the new `vlist/svelte/attach` entry measures 10,797 bytes, 120 over the base.
+
 ### Added
 
 - Svelte 5 attachment entry `vlist/svelte/attach` exporting `vlistAttachment` (and `onVListEvent`) for `{@attach ...}` (Svelte 5.32+). Takes a getter returning the same `config`, `plugins`, `onInstance` and `create` options as the `vlist` action, updating `config.items` in place via `setItems` without rebuilding the list while keeping `vlist/svelte` free of `svelte/attachments` for Svelte 4 compatibility (#573).

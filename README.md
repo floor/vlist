@@ -11,7 +11,7 @@ The virtual list library for every framework. Ultra efficient, batteries-include
 
 - **Accessible** — `a11y()` or a selection mode adds WAI-ARIA, 2D keyboard navigation, focus recovery, screen-reader DOM ordering
 - **Zero dependencies** — framework-agnostic core, with Vue, Svelte, Solid and React entries in the same package
-- **About 11 KB gzipped on first load** with a code-splitting bundler (Vite, SvelteKit, `bun --splitting`), plus a 6.2 KB scroll driver loaded later; about 17 KB if the bundler inlines it. Bundlephobia's badge measures the root entry with every plugin at once.
+- **About 11 KB gzipped on first load** with a code-splitting bundler (Vite, SvelteKit, `bun --splitting`), plus a 6.3 KB scroll driver loaded later; about 17 KB if the bundler inlines it. Bundlephobia's badge measures the root entry with every plugin at once.
 - **Constant memory** — ~0.1 MB overhead at any scale, from 10K to 1M+ items
 - **Tree, grid, masonry, carousel, table, groups, data, selection, search, sortable, transition** — all opt-in
 - **Axis-neutral** — vertical and horizontal scrolling through a single code path, all plugins work in both orientations
@@ -319,7 +319,7 @@ The touch-only `.vlist-item--touch-sort` class suppresses selection and callouts
 
 Each row is one tree-shaken total from `bun run size`, not an amount to add to another row. A plugin row is the native default factory plus that plugin. A framework row adds that entry, with the framework itself external. The base row leaves the lazy scroll driver external. The base is **10,703 bytes gzipped**, within the 10.6 KB budget (10,844 bytes). `bun run size` fails if a scenario fails to build, an unused plugin leaks into a bundle, or any published size exceeds its gzip budget. The alias row measures the same source factory; the distributed alias re-exports it without duplicating the implementation. Synthetic input is **13,366 bytes** before plugins.
 
-About 11 KB gzipped on first load with a code-splitting bundler (Vite, SvelteKit, `bun --splitting`), plus a 6.2 KB scroll driver loaded later; about 17 KB if the bundler inlines it. That driver is `synthetic-driver.js`, loaded when `scroll.mode` is `"synthetic"` or when a list passes the browser's size limit; until it arrives the list scrolls natively.
+About 11 KB gzipped on first load with a code-splitting bundler (Vite, SvelteKit, `bun --splitting`), plus a 6.3 KB scroll driver loaded later; about 17 KB if the bundler inlines it. That driver is `synthetic-driver.js`, loaded when `scroll.mode` is `"synthetic"` or when a list passes the browser's size limit; until it arrives the list scrolls natively.
 
 Bundlephobia's badge measures the package's root entry, which re-exports every plugin, minified and gzipped as one bundle.
 
