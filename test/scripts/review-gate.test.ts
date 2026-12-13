@@ -3,6 +3,8 @@ import {
   commitSignature,
   evaluateReviewGate,
   labOf,
+  parseCommits,
+  parseReviews,
   reviewSignature,
   reviewVerdict,
   type CommitInput,
@@ -218,5 +220,41 @@ describe("the lines a review is read from", () => {
     expect(labOf("Claude Opus 5.5")).toBe("Anthropic");
     expect(labOf("Grok 4.7")).toBe("xAI");
     expect(labOf("llama 4")).toBe(null);
+  });
+});
+
+describe("the API shapes the CLI reads", () => {
+  it("flattens the pages gh api --paginate --slurp produces", () => {
+    const page = [
+      {
+        id: 7,
+        user: { login: "floor" },
+        author_association: "MEMBER",
+        state: "COMMENTED",
+        commit_id: HEAD,
+        submitted_at: "2026-12-13T10:00:00Z",
+        body: "Verdict: approve\n\n**Agent:** Claude Opus 5.5 · architect",
+      },
+    ];
+    const [review] = parseReviews([page, page]);
+    expect(review).toEqual({
+      id: 7,
+      login: "floor",
+      authorAssociation: "MEMBER",
+      state: "COMMENTED",
+      commitId: HEAD,
+      submittedAt: "2026-12-13T10:00:00Z",
+      body: "Verdict: approve\n\n**Agent:** Claude Opus 5.5 · architect",
+    });
+  });
+
+  it("reads a commit's message from the nested commit object", () => {
+    const [commit] = parseCommits([[{ sha: HEAD, commit: { message: "feat: x\n\nAgent: GPT Sol 6.2 · builder" } }]]);
+    expect(commit).toEqual({ sha: HEAD, message: "feat: x\n\nAgent: GPT Sol 6.2 · builder" });
+  });
+
+  it("reads an empty answer as no reviews and no commits", () => {
+    expect(parseReviews([])).toEqual([]);
+    expect(parseCommits([[]])).toEqual([]);
   });
 });
