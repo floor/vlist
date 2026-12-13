@@ -1,0 +1,47 @@
+name: Outside contribution record
+
+# A pull request event is recorded here and applied by the workflows on the
+# default branch. This job has an empty token and does not check out the pull request.
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: outside-contribution-record-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Record pull request
+        run: |
+          node --input-type=module <<'JS'
+          import { readFile, writeFile } from 'node:fs/promises';
+
+          const ACTIONS = ['opened', 'reopened', 'ready_for_review', 'synchronize'];
+          const event = JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH, 'utf8'));
+          const number = event.pull_request?.number;
+          const action = event.action;
+          const headSha = event.pull_request?.head?.sha;
+          if (!Number.isSafeInteger(number) || number < 1) {
+            throw new Error('Invalid pull request number');
+          }
+          if (typeof action !== 'string' || !ACTIONS.includes(action)) {
+            throw new Error('Invalid pull request action');
+          }
+          if (typeof headSha !== 'string' || !/^[0-9a-f]{40}$/.test(headSha)) {
+            throw new Error('Invalid pull request head');
+          }
+          await writeFile('pr-event.json', JSON.stringify({ number, action, headSha }) + '\n', 'utf8');
+          JS
+
+      - name: Upload pull request record
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: outside-contribution-pr
+          path: pr-event.json
+          retention-days: 1
