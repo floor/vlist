@@ -1273,6 +1273,25 @@ describe("table - Integration", () => {
     cleanup();
   });
 
+  it("refreshes the scroll range when a resize does not change column space", () => {
+    const plugin = table({ columns: testColumns, rowHeight: 40, fillWidth: false });
+    const { ctx, dom, engineState, cleanup } = createTableMockContext({ containerWidth: 400 });
+
+    plugin.setup!(ctx);
+    Object.defineProperty(dom.viewport, "scrollWidth", { configurable: true, value: 900 });
+    Object.defineProperty(dom.viewport, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(dom.root, "clientWidth", { configurable: true, value: 415 });
+    plugin.hooks!.onResize!(engineState.crossSize, 100);
+    expect(dom.root.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
+    expect(dom.root.style.getPropertyValue("--vlist-table-gutter")).toBe("15px");
+
+    Object.defineProperty(dom.viewport, "clientWidth", { configurable: true, value: 385 });
+    plugin.hooks!.onResize!(engineState.crossSize, 100);
+    expect(dom.root.style.getPropertyValue("--vlist-table-max-x")).toBe("515px");
+    expect(dom.root.style.getPropertyValue("--vlist-table-gutter")).toBe("30px");
+    cleanup();
+  });
+
   it("should restore sort indicator after updateColumns when sort is active", () => {
     const sortableColumns: TableColumn<TestItem>[] = [
       { key: "name", label: "Name", width: 200, sortable: true },

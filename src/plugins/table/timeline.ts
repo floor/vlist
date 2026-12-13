@@ -17,8 +17,10 @@ export function tableScrollTimeline(): boolean {
   return timeline;
 }
 
-/** Live horizontal range. Layout changes only. */
+/** Live horizontal range and the classic scrollbar gutter. Layout changes only. */
 export function syncTableScrollRange(root: HTMLElement, viewport: HTMLElement): void {
   const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+  const gutter = Math.max(0, root.clientWidth - viewport.clientWidth);
   root.style.setProperty("--vlist-table-max-x", `${max}px`);
+  root.style.setProperty("--vlist-table-gutter", `${gutter}px`);
 }

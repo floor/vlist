@@ -30,10 +30,14 @@
 
 /* Header is a flex item above the viewport, so the vertical bar starts below
    it. The row group keeps the background and the bottom border across the
-   full width. */
+   full width, including the strip above a classic scrollbar. The header
+   itself stops at the viewport's edge: its inline-end margin is that gutter
+   (0 on overlay and synthetic), so an unpinned column cannot paint into the
+   gutter beside a right-pinned cell. */
 .vlist--table .vlist-table-header {
     position: static;
     overflow: hidden;
+    margin-inline-end: var(--vlist-table-gutter, 0px);
     background-color: transparent;
     border-bottom: none;
 }
