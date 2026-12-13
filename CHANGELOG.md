@@ -11,6 +11,8 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+## [3.11.0] - 2026-12-13
+
 A table looks and scrolls as it did before 3.9.1: the vertical scrollbar starts below the header, a column's line runs the full height of its row, and the header keeps up with a sideways scroll, now moved by the browser's compositor where it can be. Svelte 5 gets an attachment next to the action.
 
 Who is affected: every list using `table()`, above all with pinned columns, `groups()`, `page()`, or a classic scrollbar (Windows). Svelte 5 apps can use `{@attach vlistAttachment(...)}` from `vlist/svelte/attach` (Svelte 5.32 or later); `use:vlist` from `vlist/svelte` is unchanged for Svelte 4. Sizes: `table()` goes from 16,981 to 17,250 bytes gzipped, with `columnPin()` from 18,924 to 19,232 and with `columnReorder()` from 19,296 to 19,544; the base goes from 10,703 to 10,677; the new `vlist/svelte/attach` entry measures 10,797 bytes, 120 over the base.
@@ -2506,7 +2508,8 @@ See [docs/migration.md](docs/migration.md) for the full v1 → v2 migration guid
 
 - **selection**: Implement ARIA multi-select keyboard model with configurable shiftArrowToggle
 
-[Unreleased]: https://github.com/floor/vlist/compare/v3.10.0...HEAD
+[Unreleased]: https://github.com/floor/vlist/compare/v3.11.0...HEAD
+[3.11.0]: https://github.com/floor/vlist/compare/v3.10.0...v3.11.0
 [3.10.0]: https://github.com/floor/vlist/compare/v3.9.1...v3.10.0
 [3.9.1]: https://github.com/floor/vlist/compare/v3.9.0...v3.9.1
 [3.9.0]: https://github.com/floor/vlist/compare/v3.8.13...v3.9.0
