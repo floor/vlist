@@ -138,27 +138,23 @@ describe("#550 — the scroller moves the header (no JS scroll sync)", () => {
     list.destroy();
   });
 
-  it("keeps the caller's padding below the header and in the scroll range", () => {
-    // padding top 12 used to be ignored by the table renderer; the engine
-    // folds it into the same start inset as the header now (#550).
+  it("keeps the caller's padding as the only row offset", () => {
     const list = makeList({}, { padding: [12, 0, 0, 0] });
     const content = list.element.querySelector<HTMLElement>(".vlist-content")!;
     const row = list.element.querySelector<HTMLElement>(".vlist-table-row")!;
 
-    expect(row.style.transform).toBe("translateY(42px)"); // 30 header + 12 padding
-    expect(content.style.height).toBe(`${20 * 30 + 30 + 12}px`);
+    expect(row.style.transform).toBe("translateY(12px)");
+    expect(content.style.height).toBe(`${20 * 30 + 12}px`);
     list.destroy();
   });
 
-  it("starts the rows below the header and sizes the content for it", () => {
+  it("starts the rows at the top of the content", () => {
     const list = makeList({});
     const content = list.element.querySelector<HTMLElement>(".vlist-content")!;
     const row = list.element.querySelector<HTMLElement>(".vlist-table-row")!;
 
-    // Row 0 sits under the 30px header: its transform carries the header inset.
-    expect(row.style.transform).toBe("translateY(30px)");
-    // Content height covers the rows and the header the scroller must cross.
-    expect(content.style.height).toBe(`${20 * 30 + 30}px`);
+    expect(row.style.transform).toBe("translateY(0px)");
+    expect(content.style.height).toBe(`${20 * 30}px`);
     list.destroy();
   });
 });

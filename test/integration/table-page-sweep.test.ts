@@ -73,9 +73,7 @@ it("table: growing and replacing scrolled data refreshes visible cells", scoped(
 it("table: function rowHeight remeasurement keeps the visible row in place", scoped(scope => {
   const heights = Array(100).fill(40); const f = tableList(scope, [], heights); f.list.scrollToIndex(40);
   heights[2] = 100; expect(f.list.remeasureItem(2)).toBe(true); expect(f.list.getScrollPosition()).toBe(1660);
-  // The row keeps its screen position: its transform carries the header inset
-  // (40px, the row height), so 1660 in the scroll position is 1700 in the content (#550).
-  expect(f.content.querySelector<HTMLElement>('[data-id="40"]')!.style.transform).toBe("translateY(1700px)");
+  expect(f.content.querySelector<HTMLElement>('[data-id="40"]')!.style.transform).toBe("translateY(1660px)");
 }));
 
 it("table: unknown columns and out-of-range remeasurement are harmless", scoped(scope => {

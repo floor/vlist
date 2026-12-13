@@ -362,15 +362,14 @@ export function table<T extends VListItem = VListItem>(
   // =========================================================================
 
   // The header row's height: the explicit headerHeight, else the row height,
-  // else 40. It is the engine's start inset (the rows start below the header)
-  // and the header's own height.
+  // else 40. It is only the header's own height. Rows start at the caller's
+  // padding.
   const headerHeightValue = config.headerHeight ??
     (typeof config.rowHeight === "number" ? config.rowHeight : 40);
 
   const plugin: VListPlugin<T, TableMethods<T>> = {
     name: "table",
     priority: 10,
-    startInset: headerHeightValue,
     // autosize measures items, then this plugin's setConfig(rowHeight)
     // replaces that size function (priority 10, after autosize's 5). A row's
     // cells are laid out by the table, so the measurement is 0 and the rows
