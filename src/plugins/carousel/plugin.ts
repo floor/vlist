@@ -40,8 +40,9 @@ import type { SizeCache } from "../../core/sizes";
 import { createRunwayHandler } from "../../core/runway";
 import { createCarouselHandler, type CarouselEngine, type CarouselEngineOwner } from "./handler";
 import { createLayoutEngine } from "./engine";
+import { createKeylineLayout, placeInto, type KeylineLayout, type KeylineVariant, type Placed } from "./keylines";
 import type { SlotConfig, SlotConfigResolver, TextFade } from "./presets";
-import { resolvePreset, hasSlots } from "./presets";
+import { resolvePreset, hasSlots, getPreset, hero, heroCenter, multi, uncontained } from "./presets";
 
 // =============================================================================
 // Config
@@ -112,6 +113,17 @@ export interface CarouselState {
  * rest of the viewport blank.
  */
 const MIN_MARGIN = 1;
+
+/** A small slide of a Material layout is this wide at least and at most (dp), unless `peek` says otherwise. */
+const SMALL_MIN = 40;
+const SMALL_MAX = 56;
+
+/**
+ * The layouts laid out on Material keylines (./keylines), by the slot preset
+ * each replaces: only while that preset is still the built-in one, so a
+ * `registerPreset` under the same name keeps the last word.
+ */
+const KEYLINE_VARIANTS: Record<KeylineVariant, SlotConfigResolver> = { multi, hero, "hero-center": heroCenter };
 
 // =============================================================================
 // Variant normalisation
@@ -259,7 +271,9 @@ export function carousel<T extends VListItem = VListItem>(
    */
   function fitMargin(): boolean {
     const step = stepSizes[0] ?? stepSize;
-    const need = lapSize > 0 ? Math.max(MIN_MARGIN, Math.ceil((engineState.containerSize + step) / lapSize)) : MIN_MARGIN;
+    // Keylines show slides from further along the strip than the container is long.
+    const reach = keylineLayout ? Math.max(engineState.containerSize, keylineLayout.to - keylineLayout.from) : engineState.containerSize;
+    const need = lapSize > 0 ? Math.max(MIN_MARGIN, Math.ceil((reach + step) / lapSize)) : MIN_MARGIN;
     if (need === margin) return false;
     margin = need;
     virtualTotal = realTotal * laps();
@@ -383,7 +397,7 @@ export function carousel<T extends VListItem = VListItem>(
       },
     },
     // One slide fills most of the strip: a throw goes one stop, however fast.
-    single: (): boolean => realTotal > 0 && (lapSize / realTotal) * 2 > engineState.containerSize,
+    single: (): boolean => keylineLayout ? keyed !== "multi" : realTotal > 0 && (lapSize / realTotal) * 2 > engineState.containerSize,
     onTarget(stop: number): void {
       const vi = virtualIndexAtScroll(stop);
       intendedVi = vi;
@@ -402,6 +416,43 @@ export function carousel<T extends VListItem = VListItem>(
   };
 
   let layoutEngine: ReturnType<typeof createLayoutEngine> | null = null;
+  /** The Material layout in effect, for the variants laid out on keylines; null for every other. */
+  let keylineLayout: KeylineLayout | null = null;
+  const placed: Placed = { size: 0, center: 0 };
+  const keyed: KeylineVariant | null = variant in KEYLINE_VARIANTS && getPreset(variant) === KEYLINE_VARIANTS[variant as KeylineVariant]
+    ? variant as KeylineVariant : null;
+  // Material's uncontained layout: slides of their own size, which do not change it on their way.
+  const ownSize = variant === "uncontained" && getPreset(variant) === uncontained;
+  const reduceMotion = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : null;
+
+  /** The size the list gives a slide, before any layout: what a large slide of multi-browse aims for. */
+  let preferredSize = 0;
+
+  /**
+   * Lays the variant out on its keylines for a container, when it has any.
+   * Returns false for every other variant, and when there is nothing to lay
+   * out yet: the caller then takes the slots, or the slides' own sizes.
+   */
+  function resolveKeylines(containerSize: number): boolean {
+    keylineLayout = null;
+    if (!keyed) return false;
+    // `peek` is the width of a small slide; left to "auto" it is Material's range.
+    const fixedPeek = peekConfig !== "auto";
+    const peek = fixedPeek ? resolvePeekSize(containerSize) : 0;
+    // The strip has no ends and repeats its slides: there are always enough of them for every slot.
+    const layout = createKeylineLayout(keyed, containerSize, preferredSize, gapPx, Infinity, {
+      minSmallSize: fixedPeek ? peek : SMALL_MIN,
+      maxSmallSize: fixedPeek ? peek : SMALL_MAX,
+    }, reduceMotion?.matches === true);
+    if (!layout) return false;
+    keylineLayout = layout;
+    layoutEngine = null;
+    textFade = "size";
+    stepSize = layout.pitch;
+    buildStepCache(Array.from({ length: Math.max(1, realTotal) }, () => stepSize));
+    isVariableWidth = false;
+    return true;
+  }
 
   /** The virtual window: the wrap that makes this a carousel. Once, when the total is known. */
   function installWindow(): void {
@@ -514,7 +565,8 @@ export function carousel<T extends VListItem = VListItem>(
     // says what one is, and a slot preset already knows its step.
     if (stepSize <= 0 && !isVariableWidth) {
       const rawSpec = storedCtx.sizes.rawSpec;
-      stepSize = layoutEngine ? layoutEngine.stepSize : typeof rawSpec === "number" ? rawSpec : 0;
+      stepSize = keylineLayout ? keylineLayout.pitch : layoutEngine ? layoutEngine.stepSize
+        : typeof rawSpec === "number" ? rawSpec + (ownSize ? gapPx : 0) : 0;
       if (stepSize <= 0) return;
       stepSizes = [];
     }
@@ -561,7 +613,43 @@ export function carousel<T extends VListItem = VListItem>(
 
     const focalWidth = layoutEngine ? (layoutEngine.slotWidths[layoutEngine.focalSlot] ?? 0) : 0;
 
-    if (layoutEngine) {
+    if (keylineLayout) {
+      const layout = keylineLayout;
+      const containerSize = engineState.containerSize;
+      const fadeRange = layout.maxSize - layout.minSize;
+      for (let k = 0; k < engineState.visibleCount; k++) {
+        const vi = engineState.visibleIndices[k]!;
+        const el = storedCtx.dom.renderedElement(vi);
+        if (!el) continue;
+
+        placeInto(layout, vi, pos, placed);
+        const size = Math.max(0, Math.min(layout.itemSize, placed.size));
+        // Both edges are rounded, not the size: neighbours keep the gap between them to the pixel.
+        const start = Math.round(placed.center - size / 2);
+        const visible = Math.round(placed.center + size / 2) - start;
+        const offset = start + scrollTop;
+
+        // Outside the container there is nothing of it to draw, as in native scrolling.
+        if (visible <= 0 || start >= containerSize || start + visible <= 0) {
+          el.style.display = "none";
+        } else {
+          el.style.display = "";
+          el.style[prop] = visible + "px";
+          el.style.transform = isX ? `translateX(${offset}px)` : `translateY(${offset}px)`;
+        }
+
+        syncVisibleFocus(el, offset, visible, scrollTop);
+
+        const ratio = size / layout.itemSize;
+        const weight = fadeRange > 0 ? Math.min(1, Math.max(0, (size - layout.minSize) / fadeRange)) : 1;
+        el.style.setProperty("--vlist-carousel-progress", (1 - weight).toFixed(3));
+        el.style.setProperty("--vlist-carousel-offset", String(vi - focalVi));
+        el.style.setProperty("--vlist-carousel-role", ratio > 0.6 ? "large" : ratio > 0.3 ? "medium" : "small");
+        el.style.setProperty("--vlist-carousel-role-weight", weight.toFixed(3));
+        el.style.setProperty("--vlist-carousel-width", visible + "px");
+        el.style.setProperty("--vlist-carousel-focal-width", layout.itemSize + "px");
+      }
+    } else if (layoutEngine) {
       const anchor = pos + layoutEngine.getAnchorOffset(focalVi, frac);
 
       for (let k = 0; k < engineState.visibleCount; k++) {
@@ -753,11 +841,15 @@ export function carousel<T extends VListItem = VListItem>(
       // not name the entry a size change would live in.
       ctx.hooks.method("_itemRemeasureSupported", (): boolean => false);
       const baseItemSize = realTotal > 0 ? sizeCache.getSize(0) : 0;
+      const rawSize = ctx.sizes.rawSpec;
+      preferredSize = typeof rawSize === "number" ? rawSize : baseItemSize;
       const containerSize = engineState.containerSize;
       layoutContainerSize = containerSize;
       const peekResolved = resolvePeekSize(containerSize);
-      const presetResult = resolveSlots(containerSize, peekResolved);
-      if (hasSlots(presetResult)) {
+      const presetResult = ownSize ? null : resolveSlots(containerSize, peekResolved);
+      if (resolveKeylines(containerSize)) {
+        // Laid out on Material keylines: nothing more to resolve.
+      } else if (hasSlots(presetResult)) {
         textFade = presetResult.textFade ?? "role";
         layoutEngine = createLayoutEngine({
           slots: presetResult.slots,
@@ -776,7 +868,8 @@ export function carousel<T extends VListItem = VListItem>(
         isVariableWidth = true;
       } else {
         textFade = presetResult?.textFade ?? "viewport";
-        stepSize = baseItemSize;
+        // An uncontained slide keeps the size the list gives it: the gap is between slides, not taken from them.
+        stepSize = ownSize && baseItemSize > 0 ? baseItemSize + gapPx : baseItemSize;
         buildStepCache(Array.from({ length: Math.max(1, realTotal) }, () => stepSize));
         isVariableWidth = false;
       }
@@ -1004,7 +1097,13 @@ export function carousel<T extends VListItem = VListItem>(
         const containerSize = engineState.containerSize;
         if (Math.abs(containerSize - layoutContainerSize) < 1) return;
         layoutContainerSize = containerSize;
-        const preset = resolveSlots(containerSize, resolvePeekSize(containerSize));
+        if (resolveKeylines(containerSize)) {
+          // Re-anchor on the same slide with the new keylines.
+          fitMargin();
+          reanchor();
+          return;
+        }
+        const preset = ownSize ? null : resolveSlots(containerSize, resolvePeekSize(containerSize));
         if (!hasSlots(preset)) {
           if (windowInstalled && fitMargin()) reanchor();
           return;
