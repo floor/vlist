@@ -26,6 +26,7 @@
 <header>
   <strong>Carousel: drag, throw and landing</strong>
   <label><input id="slots" type="checkbox"> slot presets (without the carouselKeylines() feature)</label>
+  <label><input id="wheel" type="checkbox"> a vertical wheel turns the horizontal carousels (the wheel option, off by default)</label>
 </header>
 <p>Drag with a mouse or a finger and let go: slow, it settles on the nearest slide; fast, it is thrown to a slide ahead.
 Press a moving strip to catch it. Click a slide to bring it forward; the click that ends a drag does nothing. The wheel and the arrow keys land on slides too.</p>
@@ -43,13 +44,23 @@ for (const css of ["vlist.css", "vlist-carousel.css"]) {
 }
 const { createVList, carousel, carouselKeylines } = await import(base + "index.js");
 // ?layout=slots shows the slot presets, without the Material keylines feature.
-const slots = new URLSearchParams(location.search).get("layout") === "slots";
+const query = new URLSearchParams(location.search);
+const slots = query.get("layout") === "slots";
+// ?wheel=on lets a vertical wheel turn the horizontal carousels.
+const wheel = query.get("wheel") === "on";
 const features = slots ? [] : [carouselKeylines()];
 const toggle = document.getElementById("slots");
+const wheelToggle = document.getElementById("wheel");
 toggle.checked = slots;
-toggle.addEventListener("change", () => {
-  location.search = toggle.checked ? "?layout=slots" : "";
-});
+wheelToggle.checked = wheel;
+const reload = () => {
+  const next = new URLSearchParams();
+  if (toggle.checked) next.set("layout", "slots");
+  if (wheelToggle.checked) next.set("wheel", "on");
+  location.search = next.toString();
+};
+toggle.addEventListener("change", reload);
+wheelToggle.addEventListener("change", reload);
 
 const CASES = [
   { id: "full", title: "full", note: "One slide at a time: a throw goes one slide, however fast.", options: { variant: "full", gap: 8 } },
@@ -80,7 +91,7 @@ for (const spec of CASES) {
     orientation: spec.vertical ? "vertical" : "horizontal",
     items: Array.from({ length: 12 }, (_, id) => ({ id })),
     item: { height: spec.vertical ? 420 : 220, width: spec.width ?? 240, template },
-  }, [carousel({ ...spec.options, features })]);
+  }, [carousel({ ...spec.options, features, wheel })]);
   window.lists[spec.id] = list;
   const show = () => {
     const state = list.getCarouselState();

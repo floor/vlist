@@ -4,7 +4,7 @@ import { createContainer, createTestItems, simpleTemplate } from "../helpers/fac
 import { createVList } from "../../src/core/create";
 import { createVList as createSynthetic } from "../../src/synthetic";
 import { createVList as createNative } from "../../src/native";
-import { createRunwayHandler } from "../../src/core/runway";
+import { createLooseHandler } from "../helpers/carousel-owner";
 import { createVListFromConfig } from "../../src/config";
 import { lazyDriver } from "../../scripts/lazy-driver";
 
@@ -130,22 +130,30 @@ function removedTypes() {
   type RemovedDisable = Context["disableDefaultScroll"];
 }
 
-it("native creates the wrap handler supplied by the requesting plugin", () => {
-  const container = createContainer();
-  let created = 0;
-  const list = createNative({container, items:createTestItems(100), item:{height:40,template:simpleTemplate}}, [{
-    name:"wrap-owner", setup(ctx) {
-      ctx.scroll.setWrap({lapSize:()=>4000,itemsPerLap:()=>100,home:()=>4000,thresholdLaps:2}, config => {
-        created++;
-        return createRunwayHandler(config);
-      });
-    },
-  }]);
-  try { expect(created).toBe(1); }
-  finally { list.destroy(); container.remove(); }
-});
+// A wrap brings its own handler, and it is the one that runs: under the
+// synthetic entry too, whose own handler it replaces. A carousel is then the
+// same engine whichever entry made the list.
+for (const [entry, create] of [["core", createVList], ["native", createNative], ["synthetic", createSynthetic]] as const) {
+  it(`${entry} runs the wrap handler supplied by the requesting plugin`, () => {
+    const container = createContainer();
+    let created = 0;
+    const list = create({container, items:createTestItems(100), item:{height:40,template:simpleTemplate}}, [{
+      name:"wrap-owner", setup(ctx) {
+        ctx.scroll.setWrap({lapSize:()=>4000,itemsPerLap:()=>100,home:()=>4000,thresholdLaps:2}, config => {
+          created++;
+          return createLooseHandler(config);
+        });
+      },
+    }]);
+    try {
+      expect(created).toBe(1);
+      // The handler's own mark on the viewport, not the synthetic driver's.
+      expect(container.querySelector<HTMLElement>(".vlist-viewport")!.style.touchAction).toBe("pinch-zoom pan-x");
+    } finally { list.destroy(); container.remove(); }
+  });
+}
 
-it("native without carousel excludes the runway implementation", async () => {
+it("native without carousel excludes the wrap implementation", async () => {
   // lazyDriver: as shipped, the synthetic driver stays behind its lazy import.
   const result = await Bun.build({entrypoints:["native-gate"], target:"browser", format:"esm", minify:true,
     plugins:[lazyDriver, {name:"entry",setup(build) {

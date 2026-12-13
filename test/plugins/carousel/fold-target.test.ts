@@ -78,7 +78,10 @@ for(const [entry,create] of carouselEntries) for(const isX of [false,true]) {
     prev=rows;
    }
    expect(f.state().index).toBe(2);
-   expect(jump).toBeLessThan(200);
+   // A full slide keeps its size and travels its whole length, 400, in the 64 ms
+   // of a press: that is the most a slide moves between two samples. A fold
+   // that showed would move it by the lap, 4000.
+   expect(jump).toBeLessThanOrEqual(400);
   } finally {f.destroy();}
  });
 }

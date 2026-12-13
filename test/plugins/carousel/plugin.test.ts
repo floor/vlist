@@ -17,7 +17,7 @@ import { describe, it, expect, beforeAll, afterAll } from "bun:test";
 import type { VListItem } from "../../../src/types";
 import { createPluginMockContext } from "../../helpers/plugin-context";
 import type { EngineState } from "../../../src/core/state";
-import { resolvePreset, registerPreset, getPreset, hasSlots, multi, uncontained } from "../../../src/plugins/carousel/presets";
+import { resolvePreset, registerPreset, getPreset, hasSlots, multi, uncontained, full as fullPreset } from "../../../src/plugins/carousel/presets";
 import type { SlotConfigResolver } from "../../../src/plugins/carousel/presets";
 
 import { carousel } from "../../../src/plugins/carousel/plugin";
@@ -1234,7 +1234,10 @@ describe("carousel — CSS Variables", () => {
     cleanup();
   });
 
-  it("full variant: focal fills container, adjacent has zero width", () => {
+  // A full slide keeps the container's size all the way: the next one pushes
+  // it out. It used to shrink to nothing while the next one grew into its place.
+  const along = (el: HTMLElement): number => Number(/translateX\((-?[\d.]+)px\)/.exec(el.style.transform)![1]);
+  const fullAt = (travelled: number, options: Parameters<typeof carousel>[0] = {}, pitch = 600 + (options.gap ?? 0)) => {
     const items = createTestItems(10);
     const { ctx, dom, cleanup } = createPluginMockContext<TestItem>(items, {
       containerWidth: 600,
@@ -1242,55 +1245,78 @@ describe("carousel — CSS Variables", () => {
       itemSize: 600,
       isX: true,
     });
-
-    const plugin = carousel<TestItem>({ variant: "full" });
+    const plugin = carousel<TestItem>({ variant: "full", ...options });
     plugin.setup!(ctx);
     initPlugin(plugin, ctx.getState());
-
-    const homeStart = 10; // HOME_LAP * realTotal
     const els = addRenderedItems(dom.content, [0, 1], ctx);
+    const state = ctx.getState();
+    state.scrollPosition = 10 * pitch + travelled; // HOME_LAP * realTotal slides in
+    plugin.hooks!.onAfterScroll!(state.scrollPosition, 0);
+    return { els, cleanup };
+  };
+  const width = (el: HTMLElement): string => el.style.getPropertyValue("--vlist-carousel-width");
+  const weight = (el: HTMLElement): string => el.style.getPropertyValue("--vlist-carousel-role-weight");
 
-    ctx.getState().scrollPosition = homeStart * 600;
-    plugin.hooks!.onAfterScroll!(ctx.getState().scrollPosition, 0);
-
-    // Full: focal = containerSize, next = 0 (no peek at rest)
-    expect(els[0]!.style.getPropertyValue("--vlist-carousel-width")).toBe("600px");
-    expect(els[0]!.style.getPropertyValue("--vlist-carousel-role")).toBe("large");
-    // Next item has 0 width — hidden
-    expect(els[1]!.style.display).toBe("none");
-
-    cleanup();
+  it("full variant: at rest the slide fills the container and the next one waits beside it, as long", () => {
+    const { els, cleanup } = fullAt(0);
+    try {
+      expect(width(els[0]!)).toBe("600px");
+      expect(els[0]!.style.width).toBe("600px");
+      expect(els[0]!.style.getPropertyValue("--vlist-carousel-role")).toBe("large");
+      expect(els[1]!.style.display).toBe("");
+      expect(els[1]!.style.width).toBe("600px");
+      expect(along(els[1]!) - along(els[0]!)).toBe(600);
+      // Only the slide in view shows its text.
+      expect(weight(els[0]!)).toBe("1.000");
+      expect(weight(els[1]!)).toBe("0.000");
+    } finally {
+      cleanup();
+    }
   });
 
-  it("full variant: mid-scroll shows two items sharing container", () => {
-    const items = createTestItems(10);
-    const { ctx, dom, cleanup } = createPluginMockContext<TestItem>(items, {
-      containerWidth: 600,
-      containerHeight: 600,
-      itemSize: 600,
-      isX: true,
-    });
+  it("full variant: half-way to the next slide neither has changed size", () => {
+    const { els, cleanup } = fullAt(300);
+    try {
+      expect(els[0]!.style.width).toBe("600px");
+      expect(els[1]!.style.width).toBe("600px");
+      expect(width(els[0]!)).toBe("600px");
+      expect(width(els[1]!)).toBe("600px");
+      expect(along(els[1]!) - along(els[0]!)).toBe(600);
+      // Each is half in view, and shows its text by as much: the one coming
+      // in is not blank until it lands.
+      expect(weight(els[0]!)).toBe("0.500");
+      expect(weight(els[1]!)).toBe("0.500");
+    } finally {
+      cleanup();
+    }
+  });
 
-    const plugin = carousel<TestItem>({ variant: "full" });
-    plugin.setup!(ctx);
-    initPlugin(plugin, ctx.getState());
+  it("full variant with a gap: the slides stay as long as the container, the gap between them", () => {
+    const { els, cleanup } = fullAt(152, { gap: 8 });
+    try {
+      expect(els[0]!.style.width).toBe("600px");
+      expect(els[1]!.style.width).toBe("600px");
+      expect(along(els[1]!) - along(els[0]!)).toBe(608);
+    } finally {
+      cleanup();
+    }
+  });
 
-    const homeStart = 10; // HOME_LAP * realTotal
-    const els = addRenderedItems(dom.content, [0, 1], ctx);
-
-    // Scroll 50% between items
-    const es = ctx.getState();
-    es.scrollPosition = homeStart * 600 + 300;
-    plugin.hooks!.onAfterScroll!(es.scrollPosition, 0);
-
-    // Both items visible, sharing the container
-    const w0 = parseInt(els[0]!.style.getPropertyValue("--vlist-carousel-width"));
-    const w1 = parseInt(els[1]!.style.getPropertyValue("--vlist-carousel-width"));
-    expect(w0).toBe(300); // outgoing shrinks to 50%
-    expect(w1).toBe(300); // incoming grows to 50%
-    expect(w0 + w1).toBe(600); // sum = container
-
-    cleanup();
+  // Serial: it owns the preset registry, which every carousel in the file reads.
+  it.serial("full variant: a preset registered over \"full\" is still what lays the slides out", () => {
+    registerPreset("full", () => ({ slots: [0.5, 0.5], focalSlot: 0 }));
+    try {
+      // Two slots of half the container: a slide every 300.
+      const { els, cleanup } = fullAt(0, {}, 300);
+      try {
+        expect(els[0]!.style.width).toBe("300px");
+        expect(els[1]!.style.width).toBe("300px");
+      } finally {
+        cleanup();
+      }
+    } finally {
+      registerPreset("full", fullPreset);
+    }
   });
 });
 

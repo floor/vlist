@@ -41,7 +41,7 @@ import { createCarouselHandler, type CarouselEngine, type CarouselEngineOwner } 
 import { createLayoutEngine } from "./engine";
 import type { CarouselFeature, CarouselHost, CarouselLayout } from "./host";
 import type { SlotConfig, SlotConfigResolver, TextFade } from "./presets";
-import { resolvePreset, hasSlots } from "./presets";
+import { resolvePreset, hasSlots, getPreset, full } from "./presets";
 
 // =============================================================================
 // Config
@@ -81,6 +81,13 @@ export interface CarouselPluginConfig {
    */
   cornerRadius?: number;
   gap?: number;
+  /**
+   * Let a vertical mouse wheel turn a horizontal carousel (default: false).
+   * Off, that wheel scrolls the page past the carousel, as over any
+   * horizontal scroller. A wheel or a swipe along the carousel's own axis
+   * always turns it.
+   */
+  wheel?: boolean;
   /**
    * Optional capabilities, each a function exported beside `carousel()`:
    * `carouselKeylines()` lays the slides out on Material 3 keylines.
@@ -368,6 +375,7 @@ export function carousel<T extends VListItem = VListItem>(
   /** What the carousel's own engine asks and tells (./handler). */
   const owner: CarouselEngineOwner = {
     snap: snapEnabled,
+    crossWheel: config?.wheel === true,
     stops: {
       nearest: (position: number): number => scrollPositionForVirtual(virtualIndexAtScroll(position)),
       before: (position: number): number => scrollPositionForVirtual(virtualIndexBefore(position)),
@@ -420,9 +428,16 @@ export function carousel<T extends VListItem = VListItem>(
    */
   function resolveLaid(containerSize: number): boolean {
     laid = host?.layout?.(containerSize)
-      // A full slide is as long as the container and keeps that size on its way out: the next one pushes it, a gap apart.
-      ?? (variant === "full" && containerSize > 0 ? { pitch: containerSize + gapPx, reach: 0, single: true } : null);
+      // A full slide is as long as the container and keeps that size on its way
+      // out: the next one pushes it, a gap apart. A preset registered over
+      // "full" is the application's own layout, and is left to the slots.
+      ?? (variant === "full" && containerSize > 0 && getPreset("full") === full
+        ? { pitch: containerSize + gapPx, reach: 0, single: true }
+        : null);
     if (!laid || laid.pitch <= 0) return false;
+    // A slide that keeps its size shows its text as much as it is in view: the
+    // one coming in is not blank until it lands.
+    if (!laid.paint) textFade = "viewport";
     layoutEngine = null;
     stepSize = laid.pitch;
     buildStepCache(Array.from({ length: Math.max(1, realTotal) }, () => stepSize));

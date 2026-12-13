@@ -130,9 +130,12 @@ describe('entry fold geometry',()=>{
     id:el.textContent,size:el.style[isX?'width':'height'],offset:parseFloat(el.style.transform.match(/\(([-\d.]+)/)![1]!)-(isX?f.ctx.dom.viewport.scrollLeft:f.ctx.dom.viewport.scrollTop),
    })).sort((a,b)=>Number(a.id)-Number(b.id));
    try {
-    f.ctx.scroll.to(10*step+20);const expected=read();
-    f.ctx.scroll.to(20*step-20);f.wheel(40);
-    expect(f.list.getScrollPosition()).toBe(10*step+20);expect(read()).toEqual(expected);
+    // "full" always lands on a slide: its wheel goes on a spring to the stop
+    // ahead, which is the fold itself. The others follow the wheel across it.
+    const rest=variant==='full'?0:20;
+    f.ctx.scroll.to(10*step+rest);const expected=read();
+    f.ctx.scroll.to(20*step-20);f.wheel(40);if(variant==='full')f.step(120);
+    expect(f.list.getScrollPosition()).toBe(10*step+rest);expect(read()).toEqual(expected);
    } finally {f.destroy();}
   });
  }

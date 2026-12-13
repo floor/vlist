@@ -14,7 +14,7 @@ import { setupDOM, teardownDOM } from "../helpers/dom";
 import { capturePrototypeGeometry } from "../helpers/geometry";
 import { createVList } from "../../src/core/create";
 import { createVList as createSynthetic } from "../../src/synthetic";
-import { createRunwayHandler } from "../../src/core/runway";
+import { createLooseHandler } from "../helpers/carousel-owner";
 import { carousel } from "../../src/plugins/carousel/plugin";
 import type { PluginContext, VListPlugin } from "../../src/core/types";
 import type { VListItem } from "../../src/types";
@@ -45,11 +45,6 @@ function keptCount(before: HTMLElement[], after: HTMLElement[]): number {
   return kept;
 }
 
-function simulateScroll(viewport: HTMLElement, scrollTop: number): void {
-  Object.defineProperty(viewport, "scrollTop", { value: scrollTop, writable: true, configurable: true });
-  viewport.dispatchEvent(new Event("scroll", { bubbles: false }));
-}
-
 function wrapPlugin(realTotal: number): VListPlugin<{ id: number }> {
   const step = 50;
   const virtualTotal = realTotal * 11;
@@ -75,7 +70,7 @@ function wrapPlugin(realTotal: number): VListPlugin<{ id: number }> {
         itemsPerLap: () => realTotal,
         home: () => 5 * lapSize,
         thresholdLaps: 3,
-      }, createRunwayHandler);
+      }, createLooseHandler);
       ctx.hooks.method("jump", (px: number) => ctx.scroll.to(px));
     },
   };
@@ -220,59 +215,32 @@ for (const [entry, create] of entries) {
   });
 }
 
-test("native wrap plugin: a forced fold re-keys instead of remounting", () => {
-  const f = fixture(createVList, {
-    plugins: [wrapPlugin(5), listbox()],
-    count: 5,
-    height: 50,
+for (const [entry, create] of entries) {
+  test(`${entry} wrap plugin: a forced fold re-keys instead of remounting`, () => {
+    const f = fixture(create, {
+      plugins: [wrapPlugin(5), listbox()],
+      count: 5,
+      height: 50,
+    });
+    try {
+      f.ctx.scroll.to(5 * 250 + 3 * 250 - 20);
+      const before = mounted(f.host);
+      const tracked = before[before.length >> 1]!;
+      const publicIndex = tracked.getAttribute("data-index");
+      const oldId = tracked.id;
+      f.ctx.dom.viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, cancelable: true }));
+
+      expect(f.list.getScrollPosition()).toBe(1270);
+      const after = mounted(f.host);
+      expect(keptCount(before, after)).toBeGreaterThanOrEqual(before.length - 2);
+      expect(tracked.isConnected).toBe(true);
+      expect(tracked.getAttribute("data-index")).toBe(publicIndex);
+      expect(tracked.id).not.toBe(oldId);
+    } finally {
+      f.dispose();
+    }
   });
-  try {
-    const viewport = f.host.querySelector<HTMLElement>(".vlist-viewport")!;
-    (f.list as unknown as { jump(px: number): void }).jump(5 * 250);
-    simulateScroll(viewport, 500);
-    simulateScroll(viewport, 500);
-
-    const before = mounted(f.host);
-    const tracked = before[before.length >> 1]!;
-    const publicIndex = tracked.getAttribute("data-index");
-    const oldId = tracked.id;
-    simulateScroll(viewport, 500);
-
-    expect(f.list.getScrollPosition()).toBe(1250);
-    const after = mounted(f.host);
-    expect(keptCount(before, after)).toBeGreaterThanOrEqual(before.length - 6);
-    expect(tracked.isConnected).toBe(true);
-    expect(tracked.getAttribute("data-index")).toBe(publicIndex);
-    expect(tracked.id).not.toBe(oldId);
-  } finally {
-    f.dispose();
-  }
-});
-
-test("synthetic wrap plugin: a forced fold re-keys instead of remounting", () => {
-  const f = fixture(createSynthetic, {
-    plugins: [wrapPlugin(5), listbox()],
-    count: 5,
-    height: 50,
-  });
-  try {
-    f.ctx.scroll.to(5 * 250 + 3 * 250 - 20);
-    const before = mounted(f.host);
-    const tracked = before[before.length >> 1]!;
-    const publicIndex = tracked.getAttribute("data-index");
-    const oldId = tracked.id;
-    f.ctx.dom.viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, cancelable: true }));
-
-    expect(f.list.getScrollPosition()).toBe(1270);
-    const after = mounted(f.host);
-    expect(keptCount(before, after)).toBeGreaterThanOrEqual(before.length - 2);
-    expect(tracked.isConnected).toBe(true);
-    expect(tracked.getAttribute("data-index")).toBe(publicIndex);
-    expect(tracked.id).not.toBe(oldId);
-  } finally {
-    f.dispose();
-  }
-});
+}
 
 test("a classPrefix containing '-content' still rewrites ids on a fold", () => {
   const f = fixture(createVList, { classPrefix: "my-content" });

@@ -873,7 +873,8 @@ export function createCore<T extends VListItem = VListItem>(
 
   // Wrap mode (carousel) implies a logical handler — a plugin requested it during setup.
   if (!skipDefaultScroll && (logicalHandlerFactory || wrapConfig)) {
-    scrollHandler = logicalHandler = createLogicalHandler((logicalHandlerFactory ?? wrapHandlerFactory)!);
+    // A wrap's own handler wins over the entry's: a carousel runs on one engine under every entry.
+    scrollHandler = logicalHandler = createLogicalHandler((wrapHandlerFactory ?? logicalHandlerFactory)!);
     scrollSetFn = writeLogical;
   } else {
     nativeHandler = (skipDefaultScroll ? createScrollSource : nativeOptions!.native)({

@@ -39,6 +39,8 @@ export interface CarouselEngineOwner {
   readonly stops: Stops;
   /** Whether a movement of the person's lands on a stop. */
   readonly snap: boolean;
+  /** Whether a vertical wheel turns a horizontal carousel. */
+  readonly crossWheel: boolean;
   /** Whether one slide shows at a time: a throw then goes one stop. */
   single(): boolean;
   /** A movement is going to this stop. */
@@ -388,9 +390,9 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
     let delta = isX ? e.deltaX : e.deltaY;
     const cross = isX ? e.deltaY : e.deltaX;
     if (Math.abs(delta) < Math.abs(cross)) {
-      // A vertical wheel turns a horizontal carousel. A horizontal one over a
-      // vertical carousel is the page's.
-      if (!isX) return;
+      // Across the axis the wheel is the page's, which it scrolls past the
+      // carousel. A vertical one turns a horizontal carousel only when asked to.
+      if (!isX || !owner.crossWheel) return;
       delta = cross;
     }
     if (!delta) return;
