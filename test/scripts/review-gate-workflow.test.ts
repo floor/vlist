@@ -164,3 +164,19 @@ describe("what CONTRIBUTING.md promises the gate reads", () => {
     expect(section).toContain("standing verdict is `changes`");
   });
 });
+
+describe("the race between two writers at one head", () => {
+  const run = stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check").run ?? "";
+
+  it("re-reads after publishing and publishes again until a read confirms its input", () => {
+    expect(run).toContain('read_digest=$(bun run scripts/review-gate.ts --digest "$RUNNER_TEMP/reviews.json")');
+    expect(run).toContain('next_digest=$(bun run scripts/review-gate.ts --digest "$RUNNER_TEMP/reviews.next.json")');
+    expect(run).toContain('if [ "$read_digest" = "$next_digest" ]');
+  });
+
+  it("stops after three rounds and fails rather than publishing a stale verdict", () => {
+    expect(run).toContain("for round in 1 2 3; do");
+    expect(run).toContain("the reviews kept changing across three rounds: no verdict stands");
+    expect(run).toContain('if [ "$settled" -ne 1 ]; then');
+  });
+});

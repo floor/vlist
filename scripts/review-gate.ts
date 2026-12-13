@@ -19,6 +19,8 @@
  * cannot be read (the workflow reports that as a failed check, which it owns
  * and can correct on the next event).
  */
+import { createHash } from "node:crypto";
+
 
 /** The model families the labs run, and the lab each stands for. The rule
  *  matches the first word of a model name: `Claude Opus 5.5` is Anthropic. An
@@ -239,8 +241,55 @@ export function parseCommits(json: unknown): CommitInput[] {
   });
 }
 
+/**
+ * What one read of the reviews says, as one line: the id, state, commit and
+ * body of every review, sorted and hashed. Two reads that answer with the same
+ * digest are the same input, so a publish made from one holds for the other —
+ * and a review that was edited or dismissed shows, because those keep their id
+ * and change another field.
+ */
+export function reviewDigest(reviews: readonly ReviewInput[]): string {
+  const rows = reviews
+    .map((review) => [String(review.id), review.state, review.commitId, review.body].join("\u0000"))
+    .sort();
+  return createHash("sha256").update(rows.join("\u0001")).digest("hex");
+}
+
+/**
+ * How many publish rounds a writer needs before its last publish is followed by
+ * a read that confirms its own input. `snapshots[k]` is the k-th read; the round
+ * that evaluates `snapshots[k-1]` is settled when `snapshots[k]` has its digest.
+ * Two runs at the same head answer in any order, and the last one to publish
+ * has read the reviews after every change it could have missed. Returns the
+ * round count, or null when the reviews were still moving after the last
+ * allowed round — the caller fails rather than publishing a verdict it cannot
+ * stand behind.
+ */
+export function settledAfter(
+  snapshots: readonly (readonly ReviewInput[])[],
+  maxRounds = 3,
+): number | null {
+  for (let round = 1; round <= maxRounds; round += 1) {
+    const evaluated = snapshots[round - 1];
+    const confirmed = snapshots[round];
+    if (evaluated === undefined || confirmed === undefined) return null;
+    if (reviewDigest(evaluated) === reviewDigest(confirmed)) return round;
+  }
+  return null;
+}
+
 if (import.meta.main) {
-  const [reviewsPath, commitsPath, headSha] = Bun.argv.slice(2);
+  const args = Bun.argv.slice(2);
+  if (args[0] === "--digest") {
+    const path = args[1];
+    if (!path) {
+      console.error("usage: bun run scripts/review-gate.ts --digest <reviews.json>");
+      process.exit(2);
+    }
+    console.log(reviewDigest(parseReviews(await Bun.file(path).json())));
+    process.exit(0);
+  }
+  const [reviewsPath, commitsPath, headSha] = args;
   if (!reviewsPath || !commitsPath || !headSha) {
     console.error("usage: bun run scripts/review-gate.ts <reviews.json> <commits.json> <head-sha>");
     process.exit(2);

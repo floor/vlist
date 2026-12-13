@@ -5,6 +5,8 @@ import {
   labOf,
   parseCommits,
   parseReviews,
+  reviewDigest,
+  settledAfter,
   reviewSignature,
   reviewVerdict,
   type CommitInput,
@@ -339,5 +341,55 @@ describe("a standing changes verdict", () => {
     const changes = independent({ commitId: OLDER, body: "Verdict: changes\n\n**Agent:** GPT Sol 6.2 · reviewer" });
     const result = evaluateReviewGate({ headSha: HEAD, reviews: [review(), independent(), changes], commits: [authorCommit()] });
     expect(result.pass).toBe(true);
+  });
+});
+
+describe("what one read of the reviews says", () => {
+  it("answers the same digest for the same reviews in any order", () => {
+    expect(reviewDigest([review(), independent()])).toEqual(reviewDigest([independent(), review()]));
+  });
+
+  it("changes when a review is added, edited or dismissed", () => {
+    const base = reviewDigest([review()]);
+    expect(reviewDigest([review(), independent()])).not.toEqual(base);
+    expect(reviewDigest([review({ body: "Verdict: changes\n\n**Agent:** Claude Opus 5.5 · architect" })])).not.toEqual(base);
+    expect(reviewDigest([review({ state: "DISMISSED" })])).not.toEqual(base);
+  });
+
+  it("keeps a review's identity in the digest even when only its body moves", () => {
+    const edited = review({ body: "a later body\n\nVerdict: approve\n\n**Agent:** Claude Opus 5.5 · architect" });
+    expect(reviewDigest([edited])).not.toEqual(reviewDigest([review()]));
+  });
+});
+
+describe("the publish rounds", () => {
+  const approved = [review(), independent()];
+  const questioned = [
+    review(),
+    independent({ id: 3, submittedAt: "2026-12-13T12:00:00Z", body: "Verdict: changes\n\n**Agent:** GPT Sol 6.2 · reviewer" }),
+  ];
+
+  it("settles in one round when the read after the publish matches", () => {
+    expect(settledAfter([approved, approved])).toBe(1);
+  });
+
+  it("takes a second round when a review arrived during the first", () => {
+    expect(settledAfter([approved, questioned, questioned])).toBe(2);
+  });
+
+  it("takes three rounds when the reviews move twice", () => {
+    const restored = [review(), independent({ submittedAt: "2026-12-13T13:00:00Z" })];
+    expect(settledAfter([approved, questioned, restored, restored])).toBe(3);
+  });
+
+  it("fails after three rounds that each saw a new answer", () => {
+    const third = [review({ id: 9 })];
+    const fourth = [review({ id: 10 })];
+    expect(settledAfter([approved, questioned, third, fourth])).toBe(null);
+  });
+
+  it("fails when the writer never gets a second read", () => {
+    expect(settledAfter([approved])).toBe(null);
+    expect(settledAfter([])).toBe(null);
   });
 });

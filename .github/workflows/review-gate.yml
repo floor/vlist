@@ -88,31 +88,53 @@ jobs:
             exit 0
           fi
 
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/reviews" > "$RUNNER_TEMP/reviews.json"
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/commits" > "$RUNNER_TEMP/commits.json"
+          fetch() {
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/reviews" > "$1"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/commits" > "$2"
+          }
 
-          status=0
-          summary=$(bun run scripts/review-gate.ts "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP/commits.json" "$RUN_HEAD") || status=$?
-          if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
-            echo "the rule could not read the reviews and commits (exit $status)"; exit 1
+          publish() {
+            local status=$1 summary=$2 conclusion=failure title="Approvals missing"
+            if [ "$status" -eq 0 ]; then conclusion=success; title="Two approvals at the head"; fi
+            local existing
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RUN_HEAD/check-runs?check_name=Review%20gate&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions") | .id][0] // empty')
+            jq -n --arg name "Review gate" --arg sha "$RUN_HEAD" --arg conclusion "$conclusion" \
+                  --arg title "$title" --arg summary "$summary" \
+              '{name:$name, head_sha:$sha, status:"completed", conclusion:$conclusion,
+                output:{title:$title, summary:$summary}}' > "$RUNNER_TEMP/check.json"
+            if [ -n "$existing" ]; then
+              jq 'del(.name, .head_sha)' "$RUNNER_TEMP/check.json" > "$RUNNER_TEMP/update.json"
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$existing" --input "$RUNNER_TEMP/update.json" > /dev/null
+            else
+              gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/check.json" > /dev/null
+            fi
+            echo "published: $conclusion — $summary"
+          }
+
+          # Two runs at the same head answer in whatever order they finish. Each
+          # one publishes from the reviews it read, so the one that publishes
+          # last must have read after every change the other made: it re-reads,
+          # and publishes again until a read confirms the one it evaluated. A
+          # verdict from an input that has moved is a wrong green.
+          settled=0
+          for round in 1 2 3; do
+            fetch "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP/commits.json"
+            read_digest=$(bun run scripts/review-gate.ts --digest "$RUNNER_TEMP/reviews.json")
+            status=0
+            summary=$(bun run scripts/review-gate.ts "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP/commits.json" "$RUN_HEAD") || status=$?
+            if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+              echo "the rule could not read the reviews and commits (exit $status)"; exit 1
+            fi
+            echo "round $round: $summary"
+            publish "$status" "$summary"
+
+            fetch "$RUNNER_TEMP/reviews.next.json" "$RUNNER_TEMP/commits.next.json"
+            next_digest=$(bun run scripts/review-gate.ts --digest "$RUNNER_TEMP/reviews.next.json")
+            if [ "$read_digest" = "$next_digest" ]; then settled=1; break; fi
+            mv "$RUNNER_TEMP/reviews.next.json" "$RUNNER_TEMP/reviews.json"
+            mv "$RUNNER_TEMP/commits.next.json" "$RUNNER_TEMP/commits.json"
+          done
+          if [ "$settled" -ne 1 ]; then
+            echo "the reviews kept changing across three rounds: no verdict stands"; exit 1
           fi
-          echo "$summary"
-
-          conclusion=failure
-          [ "$status" -eq 0 ] && conclusion=success
-          title="Approvals missing"
-          [ "$conclusion" = success ] && title="Two approvals at the head"
-
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RUN_HEAD/check-runs?check_name=Review%20gate&per_page=100" \
-            --jq '[.check_runs[] | select(.app.slug == "github-actions") | .id][0] // empty')
-          jq -n --arg name "Review gate" --arg sha "$RUN_HEAD" --arg conclusion "$conclusion" \
-                --arg title "$title" --arg summary "$summary" \
-            '{name:$name, head_sha:$sha, status:"completed", conclusion:$conclusion,
-              output:{title:$title, summary:$summary}}' > "$RUNNER_TEMP/check.json"
-          if [ -n "$existing" ]; then
-            jq 'del(.name, .head_sha)' "$RUNNER_TEMP/check.json" > "$RUNNER_TEMP/update.json"
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$existing" --input "$RUNNER_TEMP/update.json" > /dev/null
-          else
-            gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/check.json" > /dev/null
-          fi
-          echo "published: $conclusion — $summary"
