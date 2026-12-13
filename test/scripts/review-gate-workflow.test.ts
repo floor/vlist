@@ -116,10 +116,17 @@ describe("the writer: the default branch, on the record", () => {
     expect(download).toBeGreaterThan(checkout);
   });
 
-  it("downloads the record of the run that triggered it", () => {
+  it("downloads the record of the run that triggered it, outside the workspace", () => {
     const download = stepNamed(writer.jobs.gate, "Download the record");
     expect(download.with?.["run-id"]).toEqual("${{ github.event.workflow_run.id }}");
     expect(download.with?.name).toEqual("review-gate-event");
+    expect(download.with?.path).toEqual("${{ runner.temp }}/record");
+  });
+
+  it("reads the record from the runner's temporary directory, never from the workspace", () => {
+    const run = stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check").run ?? "";
+    expect(run).toContain('record="$RUNNER_TEMP/review-gate-event.json"');
+    expect(run.includes('record=record/')).toBe(false);
   });
 
   it("publishes only when the record, the pull request and the run name one head", () => {
