@@ -339,6 +339,7 @@ async function prepare(page, viewport) {
   try {
     const cdp = await page.createCDPSession();
     await cdp.send("Emulation.setEmulatedMedia", { features: mediaFeatures() });
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 }).catch(() => {});
     return cdp;
   } catch (error) {
     console.log("CDP_SKIP", error instanceof Error ? error.message : String(error));
@@ -434,10 +435,48 @@ async function runTouch(page, cdp, speed, freeze) {
     const samples = await page.evaluate(() => window.stopSample());
     const summary = summarize(samples);
     const paint = await page.evaluate(() => window.supportsReport());
-    last = { ...summary, sign, paint, freeze: freezeReport };
-    if (Math.abs(summary.scrollEnd - summary.scrollStart) >= 20) break;
+    last = { ...summary, sign, method: "synthesize", paint, freeze: freezeReport };
+    if (Math.abs(summary.scrollEnd - summary.scrollStart) >= 20) return last;
+  }
+  // Headless Chrome accepts the synthesized gesture and then leaves scrollLeft
+  // at 0 unless a real touch stream hits the viewport. The finger moves left
+  // first (content follows, scrollLeft rises), then the other way.
+  for (const distance of [-280, 280]) {
+    const dragged = await dispatchTouch(page, cdp, point, speed, distance, freeze);
+    last = dragged;
+    if (Math.abs(dragged.scrollEnd - dragged.scrollStart) >= 20) return dragged;
   }
   return last;
+}
+
+async function dispatchTouch(page, cdp, point, speed, distance, freeze) {
+  const duration = Math.abs(distance) / speed * 1000;
+  const steps = Math.max(6, Math.round(duration / 16));
+  const stepMs = duration / steps;
+  await page.evaluate(() => window.resetScroll());
+  await settle(page);
+  await page.evaluate(() => window.startSample());
+  const stream = (async () => {
+    const at = (type, x) => cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: type === "touchEnd" ? [] : [{ x, y: point.y, id: 1, radiusX: 2, radiusY: 2 }],
+    });
+    await at("touchStart", point.x);
+    for (let i = 1; i <= steps; i++) {
+      await at("touchMove", point.x + distance * (i / steps));
+      await sleep(stepMs);
+    }
+    await at("touchEnd", point.x);
+  })();
+  let freezeReport = null;
+  if (freeze) {
+    await sleep(30);
+    freezeReport = await page.evaluate((ms) => window.freezeDuring(ms), 250);
+  }
+  await stream;
+  const samples = await page.evaluate(() => window.stopSample());
+  const paint = await page.evaluate(() => window.supportsReport());
+  return { ...summarize(samples), sign: Math.sign(distance), method: "dispatch", paint, freeze: freezeReport };
 }
 
 async function dragThumb(page, point, speed) {
@@ -635,7 +674,7 @@ async function runChrome(disableGpu) {
             const thumbPage = await openPage(browser, thumbSpec);
             const thumbCpu = await setCpu(thumbPage.cdp, cpu);
             const thumb = await runThumb(thumbPage.page, speed);
-            noteResult(thumbSpec, { kind: "thumb", cpuApplied: thumbCpu, ...thumb });
+            noteResult(thumbSpec, { ...thumb, kind: "thumb", cpuApplied: thumbCpu });
             await setCpu(thumbPage.cdp, 1);
             await thumbPage.page.close();
           }
@@ -746,7 +785,13 @@ async function runFirefox() {
   }
   let browser;
   try {
-    browser = await puppeteer.launch({ browser: "firefox", headless: true, executablePath });
+    browser = await puppeteer.launch({
+      browser: "firefox",
+      headless: true,
+      executablePath,
+      protocolTimeout: 120000,
+      timeout: 120000,
+    });
   } catch (error) {
     console.log("FIREFOX_SKIP", error instanceof Error ? error.message : String(error));
     return;
@@ -768,18 +813,26 @@ async function runFirefox() {
           cpu: 1,
           kind: "touch",
         };
-        const opened = await openPage(browser, spec);
+        let opened;
+        try {
+          opened = await openPage(browser, spec);
+        } catch (error) {
+          console.log("FIREFOX_SKIP", pin, speed, error instanceof Error ? error.message : String(error));
+          return;
+        }
         if (opened.mountError) {
           console.log("RESULT", JSON.stringify(baseResult(spec, { kind: "touch", error: opened.mountError })));
         } else {
           const touch = await runTouch(opened.page, opened.cdp, speed, false);
-          console.log("RESULT", JSON.stringify(baseResult(spec, { kind: "touch", ...touch })));
+          console.log("RESULT", JSON.stringify(baseResult(spec, { ...touch, kind: "touch" })));
           const thumb = await runThumb(opened.page, speed);
-          console.log("RESULT", JSON.stringify(baseResult(spec, { kind: "thumb", cpu: 1, ...thumb })));
+          console.log("RESULT", JSON.stringify(baseResult(spec, { ...thumb, kind: "thumb", cpu: 1 })));
         }
         await opened.page.close();
       }
     }
+  } catch (error) {
+    console.log("FIREFOX_SKIP", error instanceof Error ? error.message : String(error));
   } finally {
     await browser.close();
   }
