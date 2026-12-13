@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Fixed
+
+- A table's column border runs the full height of the row. The cell had shrunk to its text, leaving a gap above and below the line.
+
 ## [3.10.0] - 2026-12-13
 
 A carousel is dragged and thrown like a Material 3 carousel: it follows the hand, a release at speed goes to a slide ahead, a slow one settles on the nearest, and the wheel lands on a slide without being pulled back. The Material 3 layouts are an opt-in feature.

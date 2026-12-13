@@ -294,6 +294,7 @@
     top: 0;
     left: 0;
     display: flex;
+    align-items: stretch;
     box-sizing: border-box;
     contain: content;
     border-bottom: none;
