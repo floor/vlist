@@ -258,3 +258,86 @@ describe("the API shapes the CLI reads", () => {
     expect(parseCommits([[]])).toEqual([]);
   });
 });
+
+describe("a three-part signature", () => {
+  it("still names the role, so a three-part architect sign counts", () => {
+    const architect = review({
+      body: "An export of the head, checked.\n\nVerdict: approve\n\n**Agent:** Gemini Neon 4 · high · architect",
+    });
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [architect, independent()], commits: [authorCommit()] });
+    expect(result.pass).toBe(true);
+    expect(result.summary).toContain("architect approval at head: present");
+  });
+
+  it("reads the first part as the model and the last as the role", () => {
+    expect(reviewSignature("x\n\n**Agent:** Gemini Neon 4 · high · architect")).toEqual({
+      model: "Gemini Neon 4",
+      role: "architect",
+    });
+    expect(commitSignature("subject\n\nAgent: Gemini Neon 4 · high · builder")).toEqual({
+      model: "Gemini Neon 4",
+      role: "builder",
+    });
+  });
+
+  it("refuses a line with more than three parts", () => {
+    expect(reviewSignature("**Agent:** Claude Opus 5.5 · high · x · architect")).toBe(null);
+  });
+});
+
+describe("which verdict a body carries", () => {
+  it("takes the last verdict line, so a quoted approval cannot outrank a later changes", () => {
+    const quoted = review({
+      body: "The earlier review said:\n\nVerdict: approve\n\nbut this head is not the one that was read.\n\nVerdict: changes\n\n**Agent:** Claude Opus 5.5 · architect",
+    });
+    expect(reviewVerdict(quoted.body)).toBe("changes");
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [quoted, independent()], commits: [authorCommit()] });
+    expect(result.pass).toBe(false);
+    expect(result.summary).toContain("standing changes verdict: present");
+  });
+});
+
+describe("the commit paragraph the signature comes from", () => {
+  it("ignores a signature quoted in a revert's message", () => {
+    const revert = {
+      sha: HEAD,
+      message: 'Revert "feat(carousel): a slide follows the hand"\n\nThis reverts commit 1234.\n\nAgent: DeepSeek V4.1 Flash · implementer',
+    };
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [review(), independent()], commits: [revert] });
+    expect(result.summary).toContain("independent approval: present (OpenAI)");
+  });
+
+  it("does not read a signature that is not in the last paragraph", () => {
+    expect(commitSignature("Agent: DeepSeek V4.1 Flash · implementer\n\nBody text without trailers.")).toBe(null);
+  });
+});
+
+describe("a standing changes verdict", () => {
+  it("blocks both approvals", () => {
+    const changes = independent({ body: "The size rows are wrong.\n\nVerdict: changes\n\n**Agent:** GPT Sol 6.2 · reviewer" });
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [review(), changes], commits: [authorCommit()] });
+    expect(result.pass).toBe(false);
+    expect(result.summary).toContain("architect approval at head: present");
+    expect(result.summary).toContain("standing changes verdict: present (OpenAI, reviewer)");
+  });
+
+  it("is lifted by a later approve from the same role and lab", () => {
+    const changes = independent({ id: 2, body: "Verdict: changes\n\n**Agent:** GPT Sol 6.2 · reviewer" });
+    const again = independent({ id: 3, submittedAt: "2026-12-13T12:00:00Z" });
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [review(), changes, again], commits: [authorCommit()] });
+    expect(result.pass).toBe(true);
+  });
+
+  it("does not count from an outside commenter", () => {
+    const outside = { login: "someone", authorAssociation: "NONE" };
+    const changes = independent({ ...outside, body: "Verdict: changes\n\n**Agent:** GPT Sol 6.2 · reviewer" });
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [review(), independent(), changes], commits: [authorCommit()] });
+    expect(result.pass).toBe(true);
+  });
+
+  it("does not count at an older head", () => {
+    const changes = independent({ commitId: OLDER, body: "Verdict: changes\n\n**Agent:** GPT Sol 6.2 · reviewer" });
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [review(), independent(), changes], commits: [authorCommit()] });
+    expect(result.pass).toBe(true);
+  });
+});

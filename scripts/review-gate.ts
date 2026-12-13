@@ -72,33 +72,55 @@ interface Signature {
 const TRUSTED_ASSOCIATIONS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 const ARCHITECT = "architect";
 
+/** A signature is two or three parts around middle dots: `Claude Opus 5.5 · architect`,
+ *  or `Gemini Neon 4 · high · architect` where the middle part is an effort level. The
+ *  model is the first part and the role is the last, so a three-part line still names
+ *  the architect. Anything else is not a signature line. */
+function splitSignature(line: string): Signature | null {
+  const parts = line.split(/\s+·\s+/).map((part) => part.trim());
+  if (parts.length !== 2 && parts.length !== 3) return null;
+  const model = parts[0];
+  const role = parts[parts.length - 1];
+  if (!model || !role) return null;
+  return { model, role };
+}
+
 /** The last non-empty line of a review body, when it is the signature line. */
 export function reviewSignature(body: string): Signature | null {
   for (const line of body.split("\n").reverse()) {
     const trimmed = line.trim();
     if (trimmed === "") continue;
-    const match = /^\*\*Agent:\*\*\s+(.+?)\s+·\s+(.+)$/.exec(trimmed);
-    return match ? { model: match[1]!.trim(), role: match[2]!.trim() } : null;
+    const match = /^\*\*Agent:\*\*\s+(.+)$/.exec(trimmed);
+    return match ? splitSignature(match[1]!) : null;
   }
   return null;
 }
 
-/** `Agent: <model> · <role>` in a commit message, the form a commit trailer takes. */
+/**
+ * `Agent: <model> · <role>` in the last paragraph of a commit message — the
+ * paragraph a commit reserves for its trailers. Only that paragraph is read: a
+ * revert commit quotes another message, and the quoted signature is not this
+ * commit's.
+ */
 export function commitSignature(message: string): Signature | null {
-  for (const line of message.split("\n")) {
-    const match = /^Agent:\s+(.+?)\s+·\s+(.+)$/.exec(line.trim());
-    if (match) return { model: match[1]!.trim(), role: match[2]!.trim() };
+  const paragraphs = message.split(/\n\s*\n/);
+  const trailers = paragraphs[paragraphs.length - 1] ?? "";
+  for (const line of trailers.split("\n")) {
+    const match = /^Agent:\s+(.+)$/.exec(line.trim());
+    if (match) return splitSignature(match[1]!);
   }
   return null;
 }
 
-/** The explicit verdict a review carries, wherever its body puts the line. */
+/** The explicit verdict a review carries: the last `Verdict:` line, because a
+ *  review that quotes an earlier verdict must not outrank the one it writes. */
 export function reviewVerdict(body: string): "approve" | "changes" | null {
+  let verdict: "approve" | "changes" | null = null;
   for (const line of body.split("\n")) {
     const match = /^Verdict:\s*(approve|changes)\s*$/i.exec(line.trim());
-    if (match) return match[1]!.toLowerCase() as "approve" | "changes";
+    if (match) verdict = match[1]!.toLowerCase() as "approve" | "changes";
   }
-  return null;
+  return verdict;
 }
 
 /** The lab of a model name, or null when the family is unknown. */
@@ -117,9 +139,11 @@ interface StandingReview {
 /**
  * The rule. Reviews are read in the order they were submitted; a review counts
  * only when it was written by an account with write access, names the head
- * commit, carries `Verdict: approve`, and ends with a signature line. A later
- * `Verdict: changes` from the same role and lab cancels that approval, so a
- * reviewer who changes their mind does not need to delete the first review.
+ * commit, carries a `Verdict:` line and ends with a signature line. Each role
+ * and lab holds one standing verdict — its last one — so a reviewer who changes
+ * their mind does not have to delete the first review. A standing `changes`
+ * from any trusted reviewer stops the gate: two approvals are not enough while
+ * someone has asked for a change.
  */
 export function evaluateReviewGate(input: GateInput): GateResult {
   const problems: string[] = [];
@@ -166,14 +190,23 @@ export function evaluateReviewGate(input: GateInput): GateResult {
     if (approval.role === ARCHITECT) architectLab = approval.lab;
     else if (authorLabs.size === 0 || !authorLabs.has(approval.lab)) independentLab ??= approval.lab;
   }
+  const blocking = [...standing.entries()]
+    .filter(([, verdict]) => verdict === "changes")
+    .map(([key]) => {
+      const [role, lab] = key.split("\u0000");
+      return { role: role ?? "", lab: lab ?? "" };
+    });
 
   const architect = architectLab === null ? "missing" : "present";
   const independent = independentLab === null
     ? `missing${authorLabs.size === 0 ? "" : ` (author lab: ${[...authorLabs].join(", ")})`}`
     : `present (${independentLab})`;
   const reasons = [...problems, `architect approval at head: ${architect}`, `independent approval: ${independent}`];
+  if (blocking.length > 0) {
+    reasons.push(`standing changes verdict: present (${blocking.map((entry) => `${entry.lab}, ${entry.role}`).join("; ")})`);
+  }
   return {
-    pass: problems.length === 0 && architectLab !== null && independentLab !== null,
+    pass: problems.length === 0 && architectLab !== null && independentLab !== null && blocking.length === 0,
     summary: reasons.join("; "),
   };
 }

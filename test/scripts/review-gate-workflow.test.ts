@@ -143,3 +143,24 @@ describe("the writer: the default branch, on the record", () => {
     expect(writerFile.text["concurrency"]).toBeUndefined();
   });
 });
+
+describe("what CONTRIBUTING.md promises the gate reads", () => {
+  const guide = readFileSync(resolve(import.meta.dir, "../../CONTRIBUTING.md"), "utf8");
+  const section = guide.slice(guide.indexOf("### Maintainer reviews"), guide.indexOf("## Reporting Issues"));
+
+  it("says any new head resets both approvals, and why", () => {
+    expect(section).toContain("any new head resets both, including a clean merge of `main`");
+    expect(section).toContain("textually clean");
+  });
+
+  it("asks for a pull request review, not an issue comment", () => {
+    expect(section).toContain("**pull request review**");
+    expect(section).toContain("gh pr review --comment");
+    expect(section).toContain("never an issue comment");
+  });
+
+  it("names the three-part signature and the standing changes verdict", () => {
+    expect(section).toContain("Gemini Neon 4 · high · architect");
+    expect(section).toContain("standing verdict is `changes`");
+  });
+});
