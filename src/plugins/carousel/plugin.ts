@@ -1040,6 +1040,32 @@ export function carousel<T extends VListItem = VListItem>(
         },
       });
 
+      // ── A click on a slide brings it forward ───────────────────
+
+      // The click after a drag or a catch never gets here: the engine takes
+      // it on the viewport. A strip with nothing to land on stays where it is.
+      ctx.hooks.onClick((event: MouseEvent): void => {
+        if (!snapEnabled || realTotal <= 1 || !storedCtx) return;
+        const target = event.target as Node | null;
+        if (!target) return;
+        for (let k = 0; k < engineState.visibleCount; k++) {
+          // The element's own virtual index: the slide clicked, not its twin a lap away.
+          const vi = engineState.visibleIndices[k]!;
+          const el = storedCtx.dom.renderedElement(vi);
+          if (!el || !el.contains(target)) continue;
+          if (vi === getBaseVi()) return;
+          storedCtx.scroll.cancel();
+          const prevIndex = currentIndex;
+          intendedVi = vi;
+          currentIndex = logicalIndexOf(vi);
+          smoothScrollTo(scrollPositionForVirtual(vi), snapDuration);
+          if (currentIndex !== prevIndex) {
+            storedCtx.emitter.emit("carousel:change", { index: currentIndex, scrollPosition: scroll.getPixelEquivalent() });
+          }
+          return;
+        }
+      });
+
       // ── Built-in keyboard navigation ──────────────────────────
 
       if (!ctx.dom.content.getAttribute("tabindex")) {
