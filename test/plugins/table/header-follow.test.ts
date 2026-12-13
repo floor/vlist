@@ -2,6 +2,10 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
+import { createVList } from "../../../src/core/create";
+import { page } from "../../../src/plugins/page/plugin";
+import { columnPin } from "../../../src/plugins/table/pin";
+import { table } from "../../../src/plugins/table/plugin";
 import {
   syncTableScrollRange,
   syncTableScrollRangeSettled,
@@ -94,6 +98,42 @@ test("syncTableScrollRange clamps when nothing overflows", () => {
     syncTableScrollRange(host, viewport);
     expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("0px");
     expect(host.style.getPropertyValue("--vlist-table-gutter")).toBe("0px");
+  } finally {
+    unregisterDOM();
+  }
+});
+
+test("a row-count change re-reads the scroll range after the rows are rendered", () => {
+  registerDOM();
+  try {
+    interface Row { id: number; name: string; a: string }
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const list = createVList<Row>({
+      container: host,
+      items: [],
+      item: { height: 32, template: (row) => row.name },
+    }, [
+      table({
+        rowHeight: 32,
+        columns: [
+          { key: "name", label: "Name", width: 400 },
+          { key: "a", label: "A", width: 400 },
+        ],
+        features: [columnPin({ pins: { name: "left" } })],
+      }),
+      page(),
+    ]);
+    const viewport = host.querySelector(".vlist-viewport") as HTMLElement;
+    const root = host.querySelector(".vlist") as HTMLElement;
+    let scrollWidth = 400;
+    Object.defineProperty(viewport, "scrollWidth", { configurable: true, get: () => scrollWidth });
+    Object.defineProperty(viewport, "clientWidth", { configurable: true, get: () => 400 });
+    scrollWidth = 900;
+    list.setItems([{ id: 1, name: "Name", a: "A" } satisfies Row]);
+    expect(root.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
+    list.destroy();
+    host.remove();
   } finally {
     unregisterDOM();
   }

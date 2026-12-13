@@ -2,8 +2,9 @@
  *
  * An empty table, then setItems(1000), then viewport scrollLeft 120.
  * Overlay scrollbars (gutter 0, thumb painted): a plain table, and the same
- * on page() with the name column pinned. The header's scroll range and one
- * painted column edge are read after the rows exist. Build first.
+ * on page() with the name column pinned. The header's scroll range and the
+ * painted edge of column B (past the pinned name column) are read after the
+ * rows exist. Build first.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -81,8 +82,8 @@ window.measure = () => {
   const headerCells = [...root.querySelectorAll(".vlist-table-header-cell")];
   const row = root.querySelector(".vlist-table-row");
   const bodyCells = row ? [...row.querySelectorAll(".vlist-table-cell")] : [];
-  const headerCell = headerCells[1];
-  const bodyCell = bodyCells[1];
+  const headerCell = headerCells[2];
+  const bodyCell = bodyCells[2];
   if (headerCell) headerCell.style.background = "#e6194b";
   if (bodyCell) bodyCell.style.background = "#e6194b";
   const headerBox = headerCell ? headerCell.getBoundingClientRect() : null;
@@ -122,9 +123,9 @@ async function paintedEdge(page) {
   const bands = await page.evaluate(() => {
     const host = document.getElementById("host");
     const hostBox = host.getBoundingClientRect();
-    const header = [...host.querySelectorAll(".vlist-table-header-cell")][1];
+    const header = [...host.querySelectorAll(".vlist-table-header-cell")][2];
     const row = host.querySelector(".vlist-table-row");
-    const body = [...row.querySelectorAll(".vlist-table-cell")][1];
+    const body = [...row.querySelectorAll(".vlist-table-cell")][2];
     const headerBox = header.getBoundingClientRect();
     const bodyBox = body.getBoundingClientRect();
     const top = Math.min(headerBox.top, bodyBox.top);

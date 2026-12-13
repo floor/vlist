@@ -22,6 +22,7 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 - A grouped table's column header sits above the group row again. The group row stays sticky underneath it.
 - A pinned header cell no longer covers the header's bottom border.
 - A pinned page table's column header follows a sideways scroll. The scroll range was taken before the rows were rendered, so the header stayed put.
+- A table's column header follows a sideways scroll after rows arrive. The scroll range was not read again when the item count changed.
 
 ## [3.10.0] - 2026-12-13
 

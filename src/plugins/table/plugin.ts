@@ -215,15 +215,21 @@ export function table<T extends VListItem = VListItem>(
     const layoutPending = storedCtx.hooks.get("_groupsLayoutPending") as (() => boolean) | undefined;
     if (layoutPending?.()) return;
 
-    // Update aria-rowcount when item count changes (+1 for header row)
+    // Update aria-rowcount when item count changes (+1 for header row).
+    // Rows arriving are not a resize, and on a pinned page table the range
+    // read during setup still sees an empty scrollWidth. The rows rendered
+    // below are what widen it, so the range is read again after them.
     const ariaRowCount = totalItems + 1;
+    let rangeStale = false;
     if (ariaRowCount !== lastAriaRowCount) {
       lastAriaRowCount = ariaRowCount;
       storedCtx.dom.root.setAttribute("aria-rowcount", `${ariaRowCount}`);
+      rangeStale = true;
     }
 
     if (totalItems === 0) {
       tableRenderer.clear();
+      if (rangeStale) syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
       return;
     }
 
@@ -317,6 +323,8 @@ export function table<T extends VListItem = VListItem>(
       lastContentTotalSize = totalSize;
       storedCtx.render.contentSize(totalSize);
     }
+
+    if (rangeStale) syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
   }
 
   function tableForceRender(): void {
