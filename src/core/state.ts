@@ -40,7 +40,7 @@ export interface EngineState {
 
   /**
    * Logical-scroll origin (RFC-012): the virtual offset at the content
-   * element's start, moved by a logical handler (synthetic input, carousel runway). Items render at `getOffset(index) - baseOffset`.
+   * element's start, moved by a logical handler (synthetic input, the carousel's engine). Items render at `getOffset(index) - baseOffset`.
    * Defaults to 0, which makes native mode byte-identical (`offset - 0`).
    */
   baseOffset: number;

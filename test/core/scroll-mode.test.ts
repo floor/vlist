@@ -344,7 +344,7 @@ describe("scroll.mode where input is fixed", () => {
     }
   });
 
-  it("carousel() owns its input already (the runway): no handoff", async () => {
+  it("carousel() owns its input already (its own engine): no handoff", async () => {
     const f = make(10, "native", [carousel()]);
     try {
       await wait(50);

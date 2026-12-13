@@ -154,7 +154,7 @@ export function normalizeLogical(sizeCache: SizeCache, pos: LogicalScrollPositio
  * Create a {@link ScrollAdapter} over an existing pixel-based scroll source.
  *
  * The source behind `getPixel` / `setPixel` is the native viewport scroll or a
- * logical handler (synthetic input, carousel runway); plugins that use the
+ * logical handler (synthetic input, the carousel's engine); plugins that use the
  * adapter do not change with it.
  */
 export function createScrollAdapter(config: ScrollAdapterConfig): ScrollAdapter {

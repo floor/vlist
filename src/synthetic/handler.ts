@@ -1,7 +1,7 @@
 /** RFC-014 input provider. No native main-axis scroll position writes. */
 import type { LogicalScrollConfig, LogicalScrollHandler } from "../core/logical";
-// Wrap folds go through this commit, not the carousel runway's wrapRebase. Importing fold
-// from create.ts would charge every native list that never wraps.
+// Wrap folds go through this commit. Importing fold from create.ts would
+// charge every native list that never wraps.
 import { applyWrapFold, wrapLaps } from "../core/fold";
 import { SCROLL_IDLE_TIMEOUT, SCROLL_EASING } from "../constants";
 import { createMotion, TRACKING, PENDING } from "./motion";
@@ -156,7 +156,7 @@ export function createSyntheticScrollHandler(config: SyntheticScrollConfig): Log
     const along = isX ? e.deltaX : e.deltaY;
     const across = isX ? e.deltaY : e.deltaX;
     const overflow = isX ? viewport.scrollHeight > viewport.clientHeight : viewport.scrollWidth > viewport.clientWidth;
-    // Preserve the runway handler's native cross-axis branch, including the
+    // Preserve the native cross-axis branch, including the
     // cross component of diagonal wheel input when main-axis movement consumes it.
     if (overflow && Math.abs(across) > Math.abs(along)) return;
     if (overflow && across !== 0) {

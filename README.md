@@ -221,7 +221,7 @@ A synthetic list draws its own scrollbar, since the browser draws none for conte
 
 `page()` scrolls the document natively in every mode. Its content must fit the 16,777,216 px document element limit; creation throws above that limit when the size is known, and later growth warns once. A deferred custom renderer whose size is first committed during rendering also warns once. Use viewport scrolling (`"auto"` or `"synthetic"`) for larger lists.
 
-`carousel()` runs on its own wrap runway with `"auto"` and `"native"`, and on the synthetic handler with `"synthetic"`: folds preserve touch motion and smooth snapping across whole laps. The first carousel on a page starts on its runway and switches in place once the driver loads and the carousel is idle. `page()` and carousel remain incompatible.
+`carousel()` brings its own input engine and runs on it under every `scroll.mode`: nothing scrolls natively, the strip follows a mouse, a finger or a pen, a release at speed is a throw to a slide ahead, and the wheel along its axis lands on a slide. It never loads the synthetic driver. `page()` and carousel remain incompatible.
 
 Synthetic input limitations:
 

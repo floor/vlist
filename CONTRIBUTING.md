@@ -57,7 +57,6 @@ vlist/
 │   │   ├── pool.ts           #   Element pool (DOM recycling)
 │   │   ├── scroll.ts         #   Native scroll handler
 │   │   ├── scroll-source.ts  #   Shared commit + smooth-scroll for both entries
-│   │   ├── runway.ts         #   Wrap runway (carousel)
 │   │   ├── adapter.ts        #   External scroll source contract
 │   │   └── velocity.ts       #   Scroll velocity tracking
 │   ├── plugins/              # Composable plugins (opt-in via plugins array)
