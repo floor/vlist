@@ -1,8 +1,9 @@
 /**
  * vlist v3.10.0 — table() at scale, measured in a real browser.
  *
- * Build first (`bun run build`), then run this with a Chrome available:
- *   node scripts/table-scale-browser.mjs
+ * Build first (`bun run build`), then run this with a Chrome available (it serves
+ * with `Bun.serve`, so it runs under bun):
+ *   bun scripts/table-scale-browser.mjs
  *
  * For each case it reports: the time from `createVList` to the first painted
  * frame, the JS heap after the first render and after a scroll, the frame rate
@@ -19,7 +20,7 @@ import os from "node:os";
 import puppeteer from "puppeteer-core";
 import { findChrome } from "./browser-driver.mjs";
 
-const root = resolve(import.meta.dir, "../dist");
+const root = resolve(import.meta.dir, "../dist"); // Bun: import.meta.dir
 
 const pageHtml = (spec) => `<!doctype html><meta charset="utf-8">
 <link rel="stylesheet" href="/vlist.css"><link rel="stylesheet" href="/vlist-table.css">
