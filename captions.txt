@@ -9,3 +9,11 @@ dpr-1.25.png  Classic, both pins, scroll 0, device scale 1.25.
 dpr-1.5.png  Classic, both pins, scroll 0, device scale 1.5.
 old-3.9.0-scroll0.png  vlist 3.9.0, native, custom bar off, scroll 0.
 old-3.9.0-after-drag.png  vlist 3.9.0, both pins, after a 2000 px/s touch gesture.
+data-table/live-auto-scroll0.png  Live 3.10.0, Auto, custom bar on, Rows + Cols, groups, scroll 0.
+data-table/live-auto-mid.png  Live 3.10.0, Auto, custom bar on, Rows + Cols, groups, mid-list.
+data-table/live-synthetic-scroll0.png  Live 3.10.0, Synthetic, custom bar on, Rows + Cols, groups, scroll 0.
+data-table/live-synthetic-mid.png  Live 3.10.0, Synthetic, custom bar on, Rows + Cols, groups, mid-list.
+data-table/branch-auto-scroll0.png  Branch, Auto, custom bar on, Rows + Cols, groups, scroll 0.
+data-table/branch-auto-mid.png  Branch, Auto, custom bar on, Rows + Cols, groups, mid-list.
+data-table/branch-synthetic-scroll0.png  Branch, Synthetic, custom bar on, Rows + Cols, groups, scroll 0.
+data-table/branch-synthetic-mid.png  Branch, Synthetic, custom bar on, Rows + Cols, groups, mid-list.
