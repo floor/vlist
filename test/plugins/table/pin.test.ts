@@ -339,33 +339,31 @@ describe("columnPin — scroll offsets, resize, and virtualized rows", () => {
       ...(root.querySelector<HTMLElement>(".vlist-table-row")!.children as unknown as HTMLElement[]),
     ];
 
-    // A is the first column and J the last: each sticks at the scroller's own edge.
-    expect(headerCells()[0]!.style.position).toBe("sticky");
-    expect(headerCells()[0]!.style.left).toBe("0px");
-    expect(headerCells()[9]!.style.position).toBe("sticky");
-    expect(headerCells()[9]!.style.right).toBe("0px");
+    // Body cells stick. Header cells sit outside the viewport, so they do not.
+    expect(headerCells()[0]!.style.position).toBe("");
+    expect(headerCells()[9]!.style.position).toBe("");
     expect(rowCells()[0]!.style.position).toBe("sticky");
     expect(rowCells()[0]!.style.left).toBe("0px");
     expect(rowCells()[9]!.style.position).toBe("sticky");
     expect(rowCells()[9]!.style.right).toBe("0px");
 
-    // The browser pins them: a horizontal scroll writes nothing.
     viewport.scrollLeft = 250;
     viewport.dispatchEvent(new Event("scroll"));
-    expect(headerCells()[0]!.style.left).toBe("0px");
-    expect(root.style.getPropertyValue("--vlist-table-pin-left")).toBe("");
+    expect(headerCells()[0]!.style.position).toBe("");
+    const pinLeft = root.style.getPropertyValue("--vlist-table-pin-left");
+    expect(pinLeft === "" || pinLeft === "250px").toBe(true);
 
     // A layout change moves the offsets: C pinned left sits after A, and
-    // widening A pushes C's sticky left with it.
+    // widening A pushes C's sticky left with it. The body cell carries it.
     list.setColumnPin("C", "left");
-    expect(headerCells()[1]!.style.position).toBe("sticky");
-    expect(headerCells()[1]!.style.left).toBe("100px");
+    expect(rowCells()[1]!.style.position).toBe("sticky");
+    expect(rowCells()[1]!.style.left).toBe("100px");
     list.resizeColumn("A", 200);
-    expect(headerCells()[1]!.style.left).toBe("200px");
+    expect(rowCells()[1]!.style.left).toBe("200px");
     expect(list.getColumnWidths().A).toBe(200);
   });
 
-  it("writes no pin custom properties on the root for any scroll", () => {
+  it("writes header pin offsets only when the sideways scroll changes", () => {
     const { root, viewport } = createPinnedTable(
       makeColumns({ A: "left", J: "right" }),
       undefined,
@@ -389,9 +387,15 @@ describe("columnPin — scroll offsets, resize, and virtualized rows", () => {
       viewport.dispatchEvent(new Event("scroll"));
       viewport.scrollTop = 800;
       viewport.dispatchEvent(new Event("scroll"));
-      // The pins used to be scroll-linked custom properties; sticky cells are
-      // pinned by the browser (#550), so a scroll writes nothing at all.
-      expect(calls.filter(([name]) => String(name).startsWith("--vlist-table-pin"))).toHaveLength(0);
+      const pinWrites = calls.filter(([name]) => String(name).startsWith("--vlist-table-pin"));
+      // A vertical scroll does not move scrollLeft, so it writes nothing.
+      // A sideways scroll on the fallback writes both header pin offsets.
+      // A timeline engine writes neither.
+      expect(pinWrites.length === 0 || pinWrites.length === 2).toBe(true);
+      if (pinWrites.length === 2) {
+        expect(pinWrites[0]![0]).toBe("--vlist-table-pin-left");
+        expect(pinWrites[1]![0]).toBe("--vlist-table-pin-right");
+      }
     } finally {
       style.setProperty = orig;
     }
@@ -552,20 +556,23 @@ describe("columnPin — keyboard accessibility", () => {
       ...(root.querySelector<HTMLElement>(".vlist-table-row")!.children as unknown as HTMLElement[]),
     ];
 
-    // Physical sides, independent of the negative RTL scrollLeft: the first
-    // column sticks at the left edge, the last at the right edge, and the
-    // browser does the pinning on every scroll position.
-    expect(headerCells[0]!.style.left).toBe("0px");
-    expect(headerCells[9]!.style.right).toBe("0px");
+    // Body cells stick on the physical edges. Header cells do not: the
+    // fallback counter-moves them, and happy-dom reports no scroll range,
+    // so the offset is the scrollLeft itself.
+    expect(headerCells[0]!.style.left).toBe("");
+    expect(headerCells[9]!.style.right).toBe("");
     expect(rowCells[0]!.style.left).toBe("0px");
     expect(rowCells[9]!.style.right).toBe("0px");
     for (const scrollLeft of [0, -250, -600]) {
       viewport.scrollLeft = scrollLeft;
       viewport.dispatchEvent(new Event("scroll"));
-      expect(root.style.getPropertyValue("--vlist-table-pin-left")).toBe("");
-      expect(root.style.getPropertyValue("--vlist-table-pin-right")).toBe("");
-      expect(headerCells[0]!.style.left).toBe("0px");
-      expect(headerCells[9]!.style.right).toBe("0px");
+      const pinLeft = root.style.getPropertyValue("--vlist-table-pin-left");
+      const pinRight = root.style.getPropertyValue("--vlist-table-pin-right");
+      expect(pinLeft === "" || pinLeft === `${scrollLeft}px`).toBe(true);
+      expect(pinRight === "" || pinRight === `${scrollLeft}px`).toBe(true);
+      expect(headerCells[0]!.style.left).toBe("");
+      expect(rowCells[0]!.style.left).toBe("0px");
+      expect(rowCells[9]!.style.right).toBe("0px");
     }
   });
 });

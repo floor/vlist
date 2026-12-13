@@ -2,8 +2,9 @@
  * The header row sits above the viewport, so the vertical bar starts below it.
  *
  * Where the engine has a named scroll timeline, the compositor moves the
- * header strip. happy-dom does not, so these tests cover the JavaScript
- * fallback: the strip translates by -scrollLeft. Body cells stay sticky.
+ * header strip and the pinned header cells. happy-dom does not, so these
+ * tests cover the JavaScript fallback: the strip translates by -scrollLeft,
+ * and header pin offsets are custom properties. Body cells stay sticky.
  */
 
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
@@ -115,13 +116,13 @@ describe("header above the viewport", () => {
     list.destroy();
   });
 
-  it("pins header and body cells with sticky offsets, not a shared custom property", () => {
+  it("pins body cells with sticky offsets and header cells with a counter-move", () => {
     const list = makeList({ A: "left", D: "right" });
     const headerCells = [...list.element.querySelectorAll<HTMLElement>(".vlist-table-header-cell")];
-    expect(headerCells[0]!.style.position).toBe("sticky");
-    expect(headerCells[0]!.style.left).toBe("0px");
-    expect(headerCells[3]!.style.position).toBe("sticky");
-    expect(headerCells[3]!.style.right).toBe("0px");
+    expect(headerCells[0]!.style.position).toBe("");
+    expect(headerCells[0]!.classList.contains("vlist-table-header-cell--pin-left")).toBe(true);
+    expect(headerCells[3]!.style.position).toBe("");
+    expect(headerCells[3]!.classList.contains("vlist-table-header-cell--pin-right")).toBe(true);
 
     const row = list.element.querySelector<HTMLElement>(".vlist-table-row")!;
     const cells = [...row.children] as HTMLElement[];
@@ -129,10 +130,6 @@ describe("header above the viewport", () => {
     expect(cells[0]!.style.left).toBe("0px");
     expect(cells[3]!.style.position).toBe("sticky");
     expect(cells[3]!.style.right).toBe("0px");
-
-    // The custom properties carried the JS offsets; nothing writes them now.
-    expect(list.element.style.getPropertyValue("--vlist-table-pin-left")).toBe("");
-    expect(list.element.style.getPropertyValue("--vlist-table-pin-right")).toBe("");
     list.destroy();
   });
 

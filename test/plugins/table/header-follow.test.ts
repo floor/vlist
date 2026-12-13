@@ -16,6 +16,7 @@ test("the header follow stylesheet names the timeline and both directions", () =
   expect(css).toContain("animation-duration: 0s !important");
   expect(css).toContain("@keyframes vlist-table-header-x-rtl");
   expect(css).toContain("translateX(calc(-1 * var(--vlist-table-max-x, 0px)))");
+  expect(css).toContain("animation-direction: reverse");
   expect(css).not.toContain("margin-bottom: calc(-1 * var(--vlist-table-header-height");
 });
 

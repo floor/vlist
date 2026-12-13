@@ -204,6 +204,27 @@
     .vlist-table-header-scroll:dir(rtl) {
         animation-name: vlist-table-header-x-rtl;
     }
+
+    .vlist-table-header-cell--pin-left {
+        animation-name: vlist-table-pin-left;
+        animation-duration: auto;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+        animation-timeline: --vlist-table-x;
+    }
+
+    .vlist-table-header-cell--pin-right {
+        animation-name: vlist-table-pin-right;
+        animation-duration: auto;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+        animation-timeline: --vlist-table-x;
+    }
+
+    .vlist-table-header-cell--pin-left:dir(rtl),
+    .vlist-table-header-cell--pin-right:dir(rtl) {
+        animation-direction: reverse;
+    }
 }
 
 @keyframes vlist-table-header-x {
@@ -214,6 +235,16 @@
 @keyframes vlist-table-header-x-rtl {
     from { transform: translateX(0); }
     to { transform: translateX(var(--vlist-table-max-x, 0px)); }
+}
+
+@keyframes vlist-table-pin-left {
+    from { transform: translateX(0); }
+    to { transform: translateX(var(--vlist-table-max-x, 0px)); }
+}
+
+@keyframes vlist-table-pin-right {
+    from { transform: translateX(calc(-1 * var(--vlist-table-max-x, 0px))); }
+    to { transform: translateX(0); }
 }
 
 /* Header cell */
@@ -460,6 +491,17 @@
 .vlist-table-header-cell--pin-right {
     z-index: 3;
     background-color: var(--vlist-bg, #ffffff);
+}
+
+/* Header cells are outside the viewport, so sticky cannot hold them. Where
+   the scroll timeline above is unsupported, these variables (written on
+   scroll, header cells only) counter-move the pins. Body cells stay sticky. */
+.vlist-table-header-cell--pin-left {
+    transform: translateX(var(--vlist-table-pin-left, 0px));
+}
+
+.vlist-table-header-cell--pin-right {
+    transform: translateX(var(--vlist-table-pin-right, 0px));
 }
 
 .vlist-table-header-cell--pin-left:hover,
