@@ -31,8 +31,14 @@ on:
 
 permissions: {}
 
-# No concurrency group: GitHub keeps one pending run per group and cancels the
-# older one, and a CANCELLED check is one merge-train reads as a stop.
+# The writer is serialized per head. Two runs at one head would otherwise PATCH
+# the check in whatever order they finish, or both create it; queued, one reads
+# after the other's publish. A run still pending when a newer one is queued is
+# cancelled, and that run sits here on the default branch, outside the pull
+# request's rollup — where a CANCELLED check would stop merge-train.
+concurrency:
+  group: review-gate-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
 jobs:
   gate:
     name: Publish review gate

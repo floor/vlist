@@ -393,3 +393,30 @@ describe("the publish rounds", () => {
     expect(settledAfter([])).toBe(null);
   });
 });
+
+describe("a message that ends with blank lines", () => {
+  it("still reads the signature after a trailing newline pair", () => {
+    expect(commitSignature("feat: x\n\nAgent: DeepSeek V4.1 Flash · implementer\n\n")).toEqual({
+      model: "DeepSeek V4.1 Flash",
+      role: "implementer",
+    });
+  });
+
+  it("still reads the signature after Windows line endings and a trailing pair", () => {
+    expect(commitSignature("feat: x\r\n\r\nAgent: GPT Sol 6.2 · builder\r\n\r\n")).toEqual({
+      model: "GPT Sol 6.2",
+      role: "builder",
+    });
+  });
+
+  it("keeps the author's lab when the trailing blank lines are there", () => {
+    const commits = [{ sha: HEAD, message: "feat: x\n\nAgent: DeepSeek V4.1 Flash · implementer\n\n\n" }];
+    const sameLab = independent({ body: "Verdict: approve\n\n**Agent:** DeepSeek V4.1 Flash · reviewer" });
+    const result = evaluateReviewGate({ headSha: HEAD, reviews: [review(), sameLab], commits });
+    expect(result.summary).toContain("independent approval: missing (author lab: DeepSeek)");
+  });
+
+  it("does not invent a signature for a message with no trailers", () => {
+    expect(commitSignature("feat: x\n\nJust a body.\n\n")).toBe(null);
+  });
+});

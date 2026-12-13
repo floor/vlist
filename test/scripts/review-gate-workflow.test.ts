@@ -138,9 +138,15 @@ describe("the writer: the default branch, on the record", () => {
     expect(run).toContain("head_sha:$sha");
   });
 
-  it("keeps every run: no concurrency group that would cancel a pending one", () => {
+  it("has no concurrency group on the recorder, where a cancelled run would sit on the head", () => {
     expect(recorderFile.text["concurrency"]).toBeUndefined();
-    expect(writerFile.text["concurrency"]).toBeUndefined();
+  });
+
+  it("serializes the writer per head, where a cancelled run sits outside the rollup", () => {
+    expect(writerFile.text["concurrency"]).toEqual({
+      group: "review-gate-${{ github.event.workflow_run.head_sha }}",
+      "cancel-in-progress": false,
+    });
   });
 });
 

@@ -105,7 +105,10 @@ export function reviewSignature(body: string): Signature | null {
  * commit's.
  */
 export function commitSignature(message: string): Signature | null {
-  const paragraphs = message.split(/\n\s*\n/);
+  // Trailing blank lines, with either line ending, must not hide the last
+  // paragraph: a message that ends "\n\n" still ends with its trailers, and a
+  // signature missed there reads as an outside author, which is weaker.
+  const paragraphs = message.replace(/\r\n/g, "\n").trim().split(/\n\s*\n/);
   const trailers = paragraphs[paragraphs.length - 1] ?? "";
   for (const line of trailers.split("\n")) {
     const match = /^Agent:\s+(.+)$/.exec(line.trim());
