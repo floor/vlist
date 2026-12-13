@@ -1387,6 +1387,7 @@ export const SIZE_ROW_SCENARIOS: readonly { readonly label: string; readonly sce
   { label: "`vlist/synthetic` + `sortable()`", scenario: "synthetic + sortable" },
   { label: "`vlist/vue` `useVList`", scenario: "vue" },
   { label: "`vlist/svelte` `vlist`", scenario: "svelte" },
+  { label: "`vlist/svelte/attach` `vlistAttachment`", scenario: "svelte-attach" },
   { label: "`vlist/solid` `createVList`", scenario: "solid" },
   { label: "`vlist/react` `useVList`", scenario: "react" },
   { label: "`vlist/react` + `grid()`", scenario: "react + grid" },

@@ -59,6 +59,11 @@
       "import": "./dist/svelte.js",
       "default": "./dist/svelte.js"
     },
+    "./svelte/attach": {
+      "types": "./dist/svelte-attach.d.ts",
+      "import": "./dist/svelte-attach.js",
+      "default": "./dist/svelte-attach.js"
+    },
     "./solid": {
       "types": "./dist/solid.d.ts",
       "import": "./dist/solid.js",
