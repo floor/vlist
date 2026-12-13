@@ -468,6 +468,8 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
     attach(): void {
       if (attached) return;
       attached = true;
+      // The list was put on its first slide before this: that scroll ends too.
+      scheduleIdle();
       // Nothing scrolls natively along the axis: the position is the motion's.
       viewport.style[isX ? "overflowX" : "overflowY"] = "hidden";
       // A finger across the axis pans the page; along it, it is the strip's.

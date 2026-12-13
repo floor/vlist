@@ -41,6 +41,23 @@ describe("carousel handler: what it makes of the viewport", () => {
     expect(f.root().classList.contains("vlist--draggable")).toBe(true);
   }));
 
+  test.serial("put on its first slide, it comes to rest: one idle, and no scrolling class left on it", async () => {
+    const f = makeCarousel({ ...FULL, initialIndex: 3 });
+    try {
+      let idles = 0;
+      f.list.on("scroll:idle", () => { idles++; });
+      expect(f.index()).toBe(3);
+      // The idle is on a real timer (150 ms).
+      await Bun.sleep(260);
+      expect(idles).toBe(1);
+      expect(f.root().classList.contains("vlist--scrolling")).toBe(false);
+      expect(f.moving()).toBe(false);
+      expect(f.index()).toBe(3);
+    } finally {
+      f.destroy();
+    }
+  });
+
   test.serial("a vertical carousel leaves the horizontal pan to the page", () => withCarousel(FULL, { isX: false }, (f) => {
     expect(f.viewport().style.overflowY).toBe("hidden");
     expect(f.viewport().style.touchAction).toBe("pinch-zoom pan-x");

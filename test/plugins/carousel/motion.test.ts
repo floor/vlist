@@ -287,6 +287,22 @@ describe("carousel motion: the spring", () => {
     expect(motion.destination()).toBe(at);
   }));
 
+  test.serial("sent to no place, it stays where it is and asks for no frame", () => withRig(({ motion, run, pending }) => {
+    motion.jump(120);
+    for (const nowhere of [NaN, Infinity, -Infinity]) {
+      motion.moveTo(nowhere);
+      expect(pending()).toBe(0);
+      expect(motion.moving()).toBe(false);
+      expect(motion.position()).toBe(120);
+      expect(motion.destination()).toBe(120);
+    }
+    // And one on its way keeps the place it was going to.
+    motion.moveTo(400);
+    motion.moveTo(NaN);
+    expect(run()).toBeLessThan(600);
+    expect(motion.position()).toBe(400);
+  }));
+
   test.serial("what it moves has left the page: it stops, and says it rests", () => withRig(({ motion, frame, pending, rests, setConnected }) => {
     motion.moveTo(400);
     frame(); frame();

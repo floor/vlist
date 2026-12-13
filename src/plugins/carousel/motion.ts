@@ -150,6 +150,8 @@ export function createMotion(options: MotionOptions): Motion {
   };
 
   const moveTo = (to: number, rate: number = SETTLE_RATE): void => {
+    // A spring to no place would never come to rest.
+    if (!isFinite(to)) return;
     const speed = velocity;
     const since = clock;
     cancel();

@@ -801,7 +801,10 @@ export function carousel<T extends VListItem = VListItem>(
       host = { ctx, state: engineState, config: config ?? {}, variant, gap: gapPx, peek: resolvePeekSize, focus: syncVisibleFocus };
       for (const feature of config?.features ?? []) feature(host);
       const pitched = resolveLaid(containerSize);
-      const presetResult = laid ? null : resolveSlots(containerSize, peekResolved);
+      // A carousel created with no size along its axis (a closed tab) is laid
+      // out by its first resize: until then a slide keeps the size the list
+      // gives it, so the position and the index stay numbers.
+      const presetResult = laid || !(containerSize > 0) ? null : resolveSlots(containerSize, peekResolved);
       if (pitched) {
         // A feature laid the strip out: nothing more to resolve.
       } else if (hasSlots(presetResult)) {
@@ -1076,7 +1079,8 @@ export function carousel<T extends VListItem = VListItem>(
       onResize(): void {
         if (!storedCtx) return;
         const containerSize = engineState.containerSize;
-        if (Math.abs(containerSize - layoutContainerSize) < 1) return;
+        // Hidden, it keeps the layout it had and the slide it is on.
+        if (!(containerSize > 0) || Math.abs(containerSize - layoutContainerSize) < 1) return;
         layoutContainerSize = containerSize;
         if (resolveLaid(containerSize)) {
           // Re-anchor on the same slide in the feature's new layout.
