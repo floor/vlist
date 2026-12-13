@@ -50,13 +50,12 @@ test("tableScrollTimeline answers once", () => {
   expect(typeof first).toBe("boolean");
 });
 
-test("a settled scroll range is read again once the pinned page box has a width", () => {
+test("a settled scroll range is read again after the row render", () => {
   registerDOM();
-  const prev = globalThis.requestAnimationFrame;
-  let frame: FrameRequestCallback | null = null;
-  globalThis.requestAnimationFrame = (cb: FrameRequestCallback): number => {
-    frame = cb;
-    return 1;
+  const prev = globalThis.queueMicrotask;
+  let task: (() => void) | null = null;
+  globalThis.queueMicrotask = (cb: () => void): void => {
+    task = cb;
   };
   try {
     const host = document.createElement("div");
@@ -72,13 +71,13 @@ test("a settled scroll range is read again once the pinned page box has a width"
     expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("0px");
     scrollWidth = 900;
     clientWidth = 400;
-    if (!frame) throw new Error("no frame was scheduled");
-    frame(0);
+    if (!task) throw new Error("no microtask was scheduled");
+    task();
     expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
     expect(host.style.getPropertyValue("--vlist-table-gutter")).toBe("0px");
     host.remove();
   } finally {
-    globalThis.requestAnimationFrame = prev;
+    globalThis.queueMicrotask = prev;
     unregisterDOM();
   }
 });

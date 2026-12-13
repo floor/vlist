@@ -25,14 +25,16 @@ export function syncTableScrollRange(root: HTMLElement, viewport: HTMLElement): 
   root.style.setProperty("--vlist-table-gutter", `${gutter}px`);
 }
 
-/** Same read, once more on the next frame.
+/** Same read, once more after the current task.
  *
- * page() does not observe the viewport. Pinning switches its overflow, and
- * the read in that turn can see no overflow: the header animation then ends
- * at translateX(0) and a sideways scroll leaves the header behind. */
+ * The pin toggle runs during table setup, before createVList renders the
+ * rows. Overflow is already auto, and the content's min width is already
+ * the table width, but with no rows scrollWidth is still clientWidth. The
+ * row render is what widens it, later in that same call. The microtask
+ * reads after that render. */
 export function syncTableScrollRangeSettled(root: HTMLElement, viewport: HTMLElement): void {
   syncTableScrollRange(root, viewport);
-  requestAnimationFrame(() => {
+  queueMicrotask(() => {
     if (viewport.isConnected) syncTableScrollRange(root, viewport);
   });
 }

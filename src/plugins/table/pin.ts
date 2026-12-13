@@ -208,9 +208,9 @@ export function columnPin<T extends VListItem = VListItem>(
         if (paging && !intoViewport) dom.viewport.scrollLeft = 0;
         dom.root.classList.toggle(rootPinnedClass, intoViewport);
         // Pinning toggles overflow-x, which changes the live scroll range.
-        // On a page table that read can land before the box shrinks, so the
-        // range is taken again on the next frame. Other tables have a
-        // viewport resize observer and the immediate read is the one they use.
+        // On a page table this runs before the rows exist, so scrollWidth is
+        // still clientWidth. The range is read again after that render.
+        // Other tables have a viewport resize observer and use the immediate read.
         if (paging) syncTableScrollRangeSettled(dom.root, dom.viewport);
         else syncTableScrollRange(dom.root, dom.viewport);
         // The fallback offset lives on the root. An inactive timeline computes
