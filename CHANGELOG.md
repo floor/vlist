@@ -20,6 +20,7 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 - A table's column border runs the full height of the row. The cell had shrunk to its text, leaving a gap above and below the line.
 - A table's vertical scrollbar starts below the header again. The header stays level with the columns when they scroll sideways, including pinned columns.
 - A grouped table's column header sits above the group row again. The group row stays sticky underneath it.
+- A pinned header cell no longer covers the header's bottom border.
 
 ## [3.10.0] - 2026-12-13
 
