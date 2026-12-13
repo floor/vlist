@@ -418,6 +418,17 @@ Every pull request, from any author, lands on the same evidence as an issue fix.
 - [ ] No new runtime dependencies added
 - [ ] Commit messages follow conventional commits
 
+### Maintainer reviews
+
+A pull request merges on two approvals that name its head commit: the architect, and a reviewer from a lab the author's is not. A new push resets both. The [review gate](.github/workflows/review-gate.yml) reads them and reports one check on the head; it is a normal check, not a required one, and the merge itself stays the operator's, pinned to that head.
+
+Every maintainer review is a comment review from the shared account, so its GitHub state proves nothing. The body carries the answer instead:
+
+- a line `Verdict: approve` or `Verdict: changes`, in any case. A `Verdict: changes` from the same role and lab cancels that reviewer's earlier approval, so a reviewer who changes their mind does not have to delete the first review.
+- the last line is the signature the pull requests already use: `**Agent:** <model> · <role>`. The role is `architect` for the architect and another role for the independent reviewer; the model tells the gate which lab the reviewer comes from.
+
+A review counts only while it names the current head, and only from an account with write access. An unknown model fails the gate closed rather than guessing its lab.
+
 ## Reporting Issues
 
 - Use [GitHub Issues](https://github.com/floor/vlist/issues)
