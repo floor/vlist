@@ -13,7 +13,7 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 A carousel is dragged and thrown like a Material 3 carousel: it follows the hand, a release at speed goes to a slide ahead, a slow one settles on the nearest, and the wheel lands on a slide without being pulled back. The Material 3 layouts are an opt-in feature.
 
-Who is affected: every list using `carousel()`. It takes its input on its own engine under every `scroll.mode`, a `"full"` slide keeps its size on its way out, a click on a slide brings it forward, and `next()`, `prev()` and the arrow keys ride a spring unless a duration or an easing is set. `carousel()` grows from 16.0 KB to 19.1 KB gzipped. Lists using `search()` with a hidden bar get the fix below.
+Who is affected: every list using `carousel()`. It takes its input on its own engine under every `scroll.mode`, a `"full"` slide keeps its size on its way out, a click on a slide brings it forward, and `next()`, `prev()` and the arrow keys ride a spring unless a duration or an easing is set. `carousel()` grows from 16.0 KB to 19.2 KB gzipped. Lists using `search()` with a hidden bar get the fix below.
 
 ### Added
 
@@ -32,7 +32,7 @@ Who is affected: every list using `carousel()`. It takes its input on its own en
 - `next()`, `prev()`, `goTo()` and the arrow keys, when they animate, move on the same spring as a release, and a second call on the way goes on to the next slide without stopping. With `snapDuration` or `snapEasing` set, or a `duration` passed, they keep that timing.
 - The viewport of a carousel sets `touch-action` (`pinch-zoom pan-y` for a horizontal one) and `user-select: none`, so a drag selects no text.
 - With the search bar hidden (`position: "none"`), a printable key is ignored once the query matches nothing, so one Backspace brings the list back.
-- Sizes: `carousel()` is 19523 bytes gzipped (budget 19719, was 16537) and `vlist/synthetic` + `carousel()` 21572 (budget 21788, was 18964), for the input engine. Loading the input half on demand is planned.
+- Sizes: `carousel()` is 19677 bytes gzipped (budget 19719, was 16537) and `vlist/synthetic` + `carousel()` 21744 (budget 21788, was 18964), for the input engine. Loading the input half on demand is planned.
 
 ### Fixed
 
