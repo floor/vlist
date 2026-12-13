@@ -38,6 +38,10 @@ Who is affected: every list using `carousel()`. It takes its input on its own en
 
 - A carousel with no size along its axis (a closed tab, a hidden panel) keeps the slide it is on and is laid out for its container when it is shown. `"hero"` and `"hero-center"` used to stay blank after being hidden, with a position that was not a number.
 
+### Documentation
+
+- README: the size line gives the first-load download with a code-splitting bundler (about 11 KB gzipped, plus a 6.2 KB scroll driver loaded later, or about 17 KB when the bundler inlines the driver), and the size table says what its base row measures.
+
 ## [3.9.1] - 2026-12-11
 
 A table's header and pinned columns now move with the scroll itself, so they no longer trail the rows or jiggle during a fast horizontal scroll.

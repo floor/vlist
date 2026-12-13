@@ -643,7 +643,7 @@ ${budgets}
 
 const README_SIZE_FIXTURE = `# vlist
 
-- **10.3 KB gzipped** — composable plugins with perfect tree-shaking (Bundlephobia's badge measures the root entry with every plugin at once)
+- **About 11 KB gzipped on first load** with a code-splitting bundler (Vite, SvelteKit, \`bun --splitting\`), plus a 6.2 KB scroll driver loaded later; about 17 KB if the bundler inlines it.
 
 | Entry / export | Minified | Gzipped |
 |---|---:|---:|
@@ -651,7 +651,7 @@ ${SIZE_ROW_SCENARIOS.map(({ label }) => `| ${label} | 27.3 KB | 10.3 KB |`).join
 
 Sizes are tree-shaken totals from \`bun run size\`, not additive plugin costs. Plugin rows include the native default factory plus that plugin; framework rows add the entry, with the framework itself external. The base is **10,539 bytes gzipped**, within the 10.3 KB budget (10,547 bytes). \`bun run size\` fails if a scenario fails to build, an unused plugin leaks into a bundle, or any published size exceeds its gzip budget. Synthetic input is **13,192 bytes** before plugins; with \`scroll.mode\`, a \`vlist\` list downloads the driver and its scrollbar as \`synthetic-driver.js\` (6.2 KB gzipped) only when it goes synthetic. The alias row measures the same source factory; the distributed alias re-exports it without duplicating the implementation.
 
-Bundlephobia's badge measures the package's root entry, which re-exports every plugin, minified and gzipped as one bundle. With a tree-shaking bundler, an app that imports named exports from \`vlist\` bundles the base (**10.3 KB gzipped**) and the features it uses; the table's rows are each a combined size, not amounts to add up.
+About 11 KB gzipped on first load with a code-splitting bundler (Vite, SvelteKit, \`bun --splitting\`), plus a 6.2 KB scroll driver loaded later; about 17 KB if the bundler inlines it.
 `;
 
 describe("parseSizeOutput", () => {
@@ -718,12 +718,13 @@ describe("refreshReadmeSizes", () => {
     const next = refreshReadmeSizes(README_SIZE_FIXTURE, parseSizeOutput(measured), "README.md");
     expect(next).toContain("| **Base (`vlist`)** | 27.4 KB | 10.4 KB |");
     expect(next).toContain("| `a11y()` | 32.1 KB | 12.1 KB |");
-    expect(next).toContain("- **10.4 KB gzipped** — composable plugins");
+    expect(next).toContain("- **About 11 KB gzipped on first load**");
+    expect(next).not.toContain("10.4 KB gzipped** — composable plugins");
     expect(next).toContain(
       "The base is **10,560 bytes gzipped**, within the 10.3 KB budget (10,547 bytes).",
     );
     expect(next).toContain("Synthetic input is **13,200 bytes** before plugins");
-    expect(next).toContain("bundles the base (**10.4 KB gzipped**)");
+    expect(next).not.toContain("bundles the base");
     // A row whose measurement did not move is left byte-for-byte alone.
     expect(next).toContain("| `vlist/react` + `grid()` | 27.3 KB | 10.3 KB |");
   });
