@@ -261,6 +261,11 @@ interface SvelteClientRuntime {
   state: <V>(initial: V) => unknown;
 }
 
+// Drives Svelte 5's `attach()` + `state()` via `svelte/internal/client` because
+// Bun resolves bare `"svelte"` to its server entry (`index-server.js`, where
+// `mount()` throws) unless `--conditions=browser` is passed. Risk: internal
+// client symbols can change in any Svelte minor; if a Svelte upgrade breaks
+// these imports, update the helper or run the suite with browser conditions.
 const loadSvelteClient = async (): Promise<SvelteClientRuntime> =>
   (await import("svelte/internal/client" as string)) as SvelteClientRuntime;
 
