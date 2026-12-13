@@ -52,13 +52,13 @@ toggle.addEventListener("change", () => {
 });
 
 const CASES = [
-  { id: "full", title: "full", note: "One slide at a time: a throw goes one slide, however fast.", options: { variant: "full" } },
+  { id: "full", title: "full", note: "One slide at a time: a throw goes one slide, however fast.", options: { variant: "full", gap: 8 } },
   { id: "hero", title: "hero", note: "One large slide and a peek of the next.", options: { variant: "hero", gap: 8 } },
   { id: "hero-center", title: "hero-center", note: "The large slide between two peeks.", options: { variant: "hero-center", gap: 8 } },
   { id: "multi", title: "multi", note: "Several slides: a fast throw passes more than one.", options: { variant: "multi", gap: 8 } },
   { id: "uncontained", title: "uncontained", note: "Slides of one size.", options: { variant: "uncontained", gap: 8 } },
   { id: "free", title: "free (no snap)", note: "Nothing to land on: it coasts as far as its speed carries it.", options: { variant: "free", gap: 8 }, width: 180 },
-  { id: "vertical", title: "full, vertical", note: "The same along the other axis.", options: { variant: "full" }, vertical: true },
+  { id: "vertical", title: "full, vertical", note: "The same along the other axis.", options: { variant: "full", gap: 8 }, vertical: true },
 ];
 
 const hue = (id) => (id * 47) % 360;

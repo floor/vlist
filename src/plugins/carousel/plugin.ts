@@ -414,12 +414,14 @@ export function carousel<T extends VListItem = VListItem>(
   let laid: CarouselLayout | null = null;
 
   /**
-   * Asks the features for a layout. True when one sets the pitch: there is
-   * then nothing more to resolve. A layout without a pitch leaves the slides
-   * the sizes the list gives them.
+   * Asks the features for a layout; `"full"` has one of its own. True when it
+   * sets the pitch: there is then nothing more to resolve. A layout without a
+   * pitch leaves the slides the sizes the list gives them.
    */
   function resolveLaid(containerSize: number): boolean {
-    laid = host?.layout?.(containerSize) ?? null;
+    laid = host?.layout?.(containerSize)
+      // A full slide is as long as the container and keeps that size on its way out: the next one pushes it, a gap apart.
+      ?? (variant === "full" && containerSize > 0 ? { pitch: containerSize + gapPx, reach: 0, single: true } : null);
     if (!laid || laid.pitch <= 0) return false;
     layoutEngine = null;
     stepSize = laid.pitch;
