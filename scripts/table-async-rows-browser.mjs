@@ -211,7 +211,12 @@ try {
     if (sample.after.scrollLeft !== 120) exitCode = 1;
     if (sample.after.rows < 1) exitCode = 1;
     if (!(max > 0) || Math.abs(max - range) > 1) exitCode = 1;
-    if (sample.after.gutter !== "0px" || sample.after.native !== 0) exitCode = 1;
+    // Hetzner Chrome 153 honours OverlayScrollbar and keeps a 0 gutter.
+    // CI Chrome 158 still reserves a classic column once the rows overflow,
+    // and the range has to include it. A zero column must stay a zero gutter.
+    const gutter = Number.parseFloat(sample.after.gutter);
+    const native = sample.after.native;
+    if (native === 0 ? gutter !== 0 : Math.abs(gutter - native) > 1) exitCode = 1;
     if (rectDelta === null || rectDelta > 1) exitCode = 1;
     if (sample.paint.delta === null || sample.paint.delta > 1) exitCode = 1;
     if (sample.mode === "page" && sample.after.pinned !== true) exitCode = 1;
