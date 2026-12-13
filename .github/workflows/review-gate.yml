@@ -54,6 +54,16 @@ jobs:
       pull-requests: read
       checks: write
     steps:
+      # The checkout comes first, and the record is downloaded after it:
+      # actions/checkout cleans untracked files by default, so a record
+      # downloaded before the checkout would be deleted before it is read.
+      # The default branch's copy is the rule: the code that judges a pull
+      # request is never the pull request's own.
+      - name: Check out the rule
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
       - name: Download the record
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -61,13 +71,6 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ github.event.workflow_run.id }}
           path: record
-
-      # The default branch's copy: the code that judges a pull request is never
-      # the pull request's own.
-      - name: Check out the rule
-        uses: actions/checkout@v6
-        with:
-          persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
         with:

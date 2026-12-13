@@ -108,6 +108,14 @@ describe("the writer: the default branch, on the record", () => {
     );
   });
 
+  it("checks out before it downloads: the checkout cleans a record downloaded earlier", () => {
+    const steps = writer.jobs.gate.steps;
+    const checkout = steps.findIndex((step) => step.uses === "actions/checkout@v6");
+    const download = steps.findIndex((step) => step.uses?.startsWith("actions/download-artifact"));
+    expect(checkout).toBeGreaterThanOrEqual(0);
+    expect(download).toBeGreaterThan(checkout);
+  });
+
   it("downloads the record of the run that triggered it", () => {
     const download = stepNamed(writer.jobs.gate, "Download the record");
     expect(download.with?.["run-id"]).toEqual("${{ github.event.workflow_run.id }}");
