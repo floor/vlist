@@ -219,20 +219,21 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // #550 core inset: measured 13571 B gzipped. +1% is 13706.71, so the pin is
   // the smallest kb() value at or above it. #550 core inset.
   grid: kb(13.386),
-  table: kb(16.77),
-  // Measured 18957 gzipped on this branch. +1% is 19147, so the pin is the
-  // smallest kb() value at or above it. Plain table is still over its own
-  // target; this row is the feature scenario only.
-  "table + columnPin": kb(18.7),
-  // Measured 19292 gzipped on this branch. +1% is 19485, so the pin is the
-  // smallest kb() value at or above it.
-  "table + columnReorder": kb(19.03),
+  // #577: measured 17235 B gzipped. The header follows a sideways scroll, and
+  // the range sync plus the fallback listener cover engines without
+  // timeline-scope. +1% is 17407.35, so the pin is 17407.
+  // kb(16.9990234375) is that cap.
+  table: kb(16.9990234375),
+  // #577: measured 19179 B gzipped. Pinned header cells use that same offset.
+  // +1% is 19370.79, so the pin is 19370.
+  "table + columnPin": kb(18.916015625),
+  // #577: measured 19527 B gzipped. +1% is 19722.27, so the pin is 19722.
+  "table + columnReorder": kb(19.259765625),
   // Measured 17674 gzipped on this branch. +1% is 17850.74, so the pin is the
   // smallest kb() value at or above it: kb(17.44) = 17858.
   "table + rowAttributes": kb(17.44),
-  // Measured 17860 gzipped with reserved cell, alignment, and pin names.
-  // The pin stays kb(17.52) = 17940, which still covers it.
-  "table + cellAttributes": kb(17.52),
+  // #577: measured 17956 B gzipped. +1% is 18135.56, so the pin is 18135.
+  "table + cellAttributes": kb(17.7099609375),
   masonry: kb(15.08),
   tree: kb(15.94),
   // #550 core inset: measured 14636 B gzipped. +1% is 14782.36, so the pin is

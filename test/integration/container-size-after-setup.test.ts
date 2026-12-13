@@ -105,11 +105,11 @@ const plugins = () => [
 
 /**
  * The row's box in viewport space. Past `viewport` means it was scrolled with the
- * pre-setup size. The table's sticky header row takes the top of the scrollport
- * (#550), so the rows have that much less room to land in.
+ * pre-setup size. The header row sits above that viewport, so the rows use the
+ * whole box.
  */
 const expectFullyInside = (scroll: number, viewport: number): void => {
-  const body = viewport - TABLE_HEADER;
+  const body = viewport;
   const top = OFFSET - scroll;
   const bottom = top + ITEM;
   expect(top).toBeGreaterThanOrEqual(0);

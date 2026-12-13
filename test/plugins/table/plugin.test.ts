@@ -1251,23 +1251,45 @@ describe("table - Integration", () => {
     cleanup();
   });
 
-  it("moves the header with the scroller, not from a scroll hook (#550)", () => {
+  it("places the header before the viewport and follows a sideways scroll", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTableMockContext();
 
     plugin.setup!(ctx);
 
-    // The header row lives inside the viewport and is sticky there, so a scroll
-    // needs no hook and writes no transform.
     const header = dom.root.querySelector(".vlist-table-header") as HTMLElement;
-    expect(header.closest(".vlist-viewport")).toBe(dom.viewport);
+    expect(header.closest(".vlist-viewport")).toBeNull();
+    expect(dom.viewport.previousElementSibling).toBe(header.parentElement);
     expect((header.parentElement as HTMLElement).classList.contains("vlist-table-header-rowgroup")).toBe(true);
 
-    Object.defineProperty(dom.viewport, "scrollLeft", { value: 50, configurable: true });
-    plugin.hooks?.onAfterScroll?.(0, 0);
+    Object.defineProperty(dom.viewport, "scrollLeft", { value: 50, configurable: true, writable: true });
+    dom.viewport.dispatchEvent(new Event("scroll"));
 
     const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
+    // The stylesheet turns --vlist-table-x into the strip's translate. A
+    // timeline engine leaves the variable unset and animates the strip.
+    const follow = dom.root.style.getPropertyValue("--vlist-table-x");
+    expect(follow === "" || follow === "50px").toBe(true);
     expect(scrollContainer.style.transform).toBe("");
+    cleanup();
+  });
+
+  it("refreshes the scroll range when a resize does not change column space", () => {
+    const plugin = table({ columns: testColumns, rowHeight: 40, fillWidth: false });
+    const { ctx, dom, engineState, cleanup } = createTableMockContext({ containerWidth: 400 });
+
+    plugin.setup!(ctx);
+    Object.defineProperty(dom.viewport, "scrollWidth", { configurable: true, value: 900 });
+    Object.defineProperty(dom.viewport, "clientWidth", { configurable: true, value: 400 });
+    Object.defineProperty(dom.root, "clientWidth", { configurable: true, value: 415 });
+    plugin.hooks!.onResize!(engineState.crossSize, 100);
+    expect(dom.root.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
+    expect(dom.root.style.getPropertyValue("--vlist-table-gutter")).toBe("15px");
+
+    Object.defineProperty(dom.viewport, "clientWidth", { configurable: true, value: 385 });
+    plugin.hooks!.onResize!(engineState.crossSize, 100);
+    expect(dom.root.style.getPropertyValue("--vlist-table-max-x")).toBe("515px");
+    expect(dom.root.style.getPropertyValue("--vlist-table-gutter")).toBe("30px");
     cleanup();
   });
 

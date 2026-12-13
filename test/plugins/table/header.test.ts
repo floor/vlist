@@ -67,14 +67,15 @@ function createResolvedLayout(columns: TableColumn<TestItem>[], containerWidth =
 // =============================================================================
 
 describe("createTableHeader - DOM setup", () => {
-  it("inserts the header row group as the viewport's first child", () => {
+  it("inserts the header row group before the viewport", () => {
     const { root, viewport } = createTestDOM();
     createTableHeader(root, viewport, 40, "vlist", mock());
 
-    const rowgroup = viewport.firstChild as HTMLElement;
+    const rowgroup = viewport.previousElementSibling as HTMLElement;
+    expect(root.firstChild).toBe(rowgroup);
     expect(rowgroup.getAttribute("role")).toBe("rowgroup");
-    // The scroller moves the header row with the body and the browser pins it;
-    // vlist-table.css styles the row group from --vlist-table-header-height.
+    // The vertical bar starts below the header. vlist-table.css sizes the
+    // row group from --vlist-table-header-height.
     expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
     expect(rowgroup.getAttribute("style")).toBeNull();
   });
@@ -102,11 +103,11 @@ describe("createTableHeader - DOM setup", () => {
     expect(scrollContainer.getAttribute("role")).toBe("presentation");
   });
 
-  it("writes no inline row-group styles; the stylesheet sizes it (#550)", () => {
+  it("writes no inline row-group styles; the stylesheet sizes it", () => {
     const { root, viewport } = createTestDOM();
     createTableHeader(root, viewport, 48, "vlist", mock());
 
-    const rowgroup = viewport.firstChild as HTMLElement;
+    const rowgroup = viewport.previousElementSibling as HTMLElement;
     // .vlist-table-header-rowgroup in vlist-table.css reads the height that
     // plugin.ts writes as --vlist-table-header-height on the root.
     expect(rowgroup.getAttribute("style")).toBeNull();
@@ -500,16 +501,19 @@ describe("createTableHeader - sort", () => {
 // No JS scroll sync (#550)
 // =============================================================================
 
-describe("createTableHeader - no JS scroll sync (#550)", () => {
-  it("exposes no syncScroll and writes no transform on the scroll container", () => {
+describe("createTableHeader - scroll sync", () => {
+  it("records scrollLeft for the stylesheet, and clears a zero", () => {
     const { root, viewport } = createTestDOM();
     const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
-
-    // The header rides the scroller; a scroll handler writing layout was the
-    // source of the one-frame lag in #550.
-    expect((header as unknown as { syncScroll?: unknown }).syncScroll).toBeUndefined();
     const scrollContainer = header.element.firstChild as HTMLElement;
+
+    header.syncScroll(40);
+    expect(root.style.getPropertyValue("--vlist-table-x")).toBe("40px");
     expect(scrollContainer.style.transform).toBe("");
+    header.syncScroll(-15);
+    expect(root.style.getPropertyValue("--vlist-table-x")).toBe("-15px");
+    header.syncScroll(0);
+    expect(root.style.getPropertyValue("--vlist-table-x")).toBe("");
   });
 });
 
@@ -1519,7 +1523,7 @@ describe("createTableHeader - destroy", () => {
     const { root, viewport } = createTestDOM();
     const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
-    const rowgroup = viewport.firstChild as HTMLElement;
+    const rowgroup = viewport.previousElementSibling as HTMLElement;
     expect(rowgroup.getAttribute("role")).toBe("rowgroup");
 
     header.destroy();
@@ -1528,15 +1532,16 @@ describe("createTableHeader - destroy", () => {
     expect(root.querySelector("[role='rowgroup']")).toBeNull();
   });
 
-  it("removes the header row group from the viewport on destroy", () => {
+  it("removes the header row group from the root on destroy", () => {
     const { root, viewport } = createTestDOM();
     const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
 
-    expect(viewport.querySelector('[role="rowgroup"]')).not.toBeNull();
+    expect(root.querySelector('[role="rowgroup"]')).not.toBeNull();
+    expect(viewport.querySelector('[role="rowgroup"]')).toBeNull();
 
     header.destroy();
 
-    expect(viewport.querySelector('[role="rowgroup"]')).toBeNull();
+    expect(root.querySelector('[role="rowgroup"]')).toBeNull();
   });
 });
 

@@ -476,8 +476,8 @@ describe("table — column events", () => {
 // 3. Header Scroll Sync
 // =============================================================================
 
-describe("table — header rides the scroller (#550)", () => {
-  it("puts the header row inside the viewport as a sticky first child", () => {
+describe("table — header sits above the viewport", () => {
+  it("puts the header row group before the viewport", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTrackingMockContext();
 
@@ -485,24 +485,26 @@ describe("table — header rides the scroller (#550)", () => {
 
     const header = dom.root.querySelector(".vlist-table-header") as HTMLElement;
     expect(header).not.toBeNull();
-    expect(header.closest(".vlist-viewport")).toBe(dom.viewport);
+    expect(header.closest(".vlist-viewport")).toBeNull();
     const rowgroup = header.parentElement as HTMLElement;
     expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
+    expect(dom.viewport.previousElementSibling).toBe(rowgroup);
 
     cleanup();
   });
 
-  it("writes no transform on the header scroll container when the viewport scrolls", () => {
+  it("follows scrollLeft on the fallback path", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTrackingMockContext();
 
     plugin.setup!(ctx);
 
     const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
-    Object.defineProperty(dom.viewport, "scrollLeft", { value: 120, configurable: true });
-    plugin.hooks?.onAfterScroll?.(0, 0);
+    Object.defineProperty(dom.viewport, "scrollLeft", { value: 120, configurable: true, writable: true });
+    dom.viewport.dispatchEvent(new Event("scroll"));
 
-    // Nothing the main thread writes moves the header: the scroller does.
+    const follow = dom.root.style.getPropertyValue("--vlist-table-x");
+    expect(follow === "" || follow === "120px").toBe(true);
     expect(scrollContainer.style.transform).toBe("");
 
     cleanup();

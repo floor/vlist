@@ -15,6 +15,15 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 - Svelte 5 attachment entry `vlist/svelte/attach` exporting `vlistAttachment` (and `onVListEvent`) for `{@attach ...}` (Svelte 5.32+). Takes a getter returning the same `config`, `plugins`, `onInstance` and `create` options as the `vlist` action, updating `config.items` in place via `setItems` without rebuilding the list while keeping `vlist/svelte` free of `svelte/attachments` for Svelte 4 compatibility (#573).
 
+### Fixed
+
+- A table's column border runs the full height of the row. The cell had shrunk to its text, leaving a gap above and below the line.
+- A table's vertical scrollbar starts below the header again. The header stays level with the columns when they scroll sideways, including pinned columns.
+- A grouped table's column header sits above the group row again. The group row stays sticky underneath it.
+- A pinned header cell no longer covers the header's bottom border.
+- A pinned page table's column header follows a sideways scroll. The scroll range was taken before the rows were rendered, so the header stayed put.
+- A table's column header follows a sideways scroll after rows arrive. The scroll range was not read again when the item count changed.
+
 ## [3.10.0] - 2026-12-13
 
 A carousel is dragged and thrown like a Material 3 carousel: it follows the hand, a release at speed goes to a slide ahead, a slow one settles on the nearest, and the wheel lands on a slide without being pulled back. The Material 3 layouts are an opt-in feature.

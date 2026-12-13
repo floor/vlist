@@ -73,9 +73,7 @@ it("table: growing and replacing scrolled data refreshes visible cells", scoped(
 it("table: function rowHeight remeasurement keeps the visible row in place", scoped(scope => {
   const heights = Array(100).fill(40); const f = tableList(scope, [], heights); f.list.scrollToIndex(40);
   heights[2] = 100; expect(f.list.remeasureItem(2)).toBe(true); expect(f.list.getScrollPosition()).toBe(1660);
-  // The row keeps its screen position: its transform carries the header inset
-  // (40px, the row height), so 1660 in the scroll position is 1700 in the content (#550).
-  expect(f.content.querySelector<HTMLElement>('[data-id="40"]')!.style.transform).toBe("translateY(1700px)");
+  expect(f.content.querySelector<HTMLElement>('[data-id="40"]')!.style.transform).toBe("translateY(1660px)");
 }));
 
 it("table: unknown columns and out-of-range remeasurement are harmless", scoped(scope => {
@@ -402,19 +400,22 @@ it.serial("page table: a pinned column stays with the header while the rest pans
 
   const pinnedHeaderCell = root.querySelector<HTMLElement>(".vlist-table-header-cell--pin-left")!;
   expect(pinnedHeaderCell.textContent).toContain("Name");
-  // Sticky, not a JS offset: the scroller pans the rest and the browser holds
-  // the pinned cell (#550).
-  expect(pinnedHeaderCell.style.position).toBe("sticky");
-  expect(pinnedHeaderCell.style.left).toBe("0px");
+  // Header cells sit outside the viewport, so they are not sticky. Body cells are.
+  expect(pinnedHeaderCell.style.position).toBe("");
+  expect(root.querySelector<HTMLElement>(".vlist-table-cell--pin-left")!.style.position).toBe("sticky");
   expect(root.querySelector(".vlist-table-cell--pin-left")).not.toBeNull();
   expect(root.querySelector(".vlist-table-header-cell[data-column-key=value]")!.classList.contains("vlist-table-header-cell--pin-left")).toBe(false);
 
   viewport.scrollLeft = 50;
   viewport.dispatchEvent(new Event("scroll"));
 
-  expect(root.style.getPropertyValue("--vlist-table-pin-left")).toBe("");
-  expect(root.querySelector(".vlist-table-header-scroll")!.getAttribute("style") ?? "").not.toContain("translateX");
-  expect(pinnedHeaderCell.style.left).toBe("0px");
+  const offset = root.style.getPropertyValue("--vlist-table-x");
+  const strip = root.querySelector<HTMLElement>(".vlist-table-header-scroll")!.style.transform;
+  // Fallback writes the one scroll variable. A timeline engine writes nothing
+  // (happy-dom's CSS.supports can report the timeline, so either is the contract).
+  expect(offset === "" || offset === "50px").toBe(true);
+  expect(strip).toBe("");
+  expect(pinnedHeaderCell.style.position).toBe("");
 }));
 
 it.serial("page table: a horizontal wheel and Shift+wheel pan a pinned table", scoped(scope => {

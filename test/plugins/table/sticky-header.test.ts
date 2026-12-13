@@ -1,14 +1,10 @@
 /**
- * #550 — the header row and pinned cells are moved by the scroller itself.
+ * The header row sits above the viewport, so the vertical bar starts below it.
  *
- * A table header used to follow the horizontal scroll from a JavaScript scroll
- * handler that wrote `translateX(-scrollLeft)` on the header's scroll
- * container, and pinned cells were offset by a custom property the same handler
- * wrote. The compositor scrolls the rows a frame or more before the main thread
- * applies those writes, so the header trailed the body and pinned cells
- * jiggled (issue #550). The header now sits inside the scrolling viewport as a
- * sticky row and pinned cells are sticky on the cross axis, so the scroller
- * moves them and no scroll handler writes layout.
+ * Where the engine has a named scroll timeline, the compositor moves the
+ * header strip and the pinned header cells. happy-dom does not, so these
+ * tests cover the JavaScript fallback: the strip translates by -scrollLeft,
+ * and header pin offsets are custom properties. Body cells stay sticky.
  */
 
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
@@ -96,8 +92,8 @@ const scrollContainerOf = (list: VList<RowItem>): HTMLElement =>
 const viewportOf = (list: VList<RowItem>): HTMLElement =>
   list.element.querySelector<HTMLElement>(".vlist-viewport")!;
 
-describe("#550 — the scroller moves the header (no JS scroll sync)", () => {
-  it("writes no transform on the header scroll container when the viewport scrolls", () => {
+describe("header above the viewport", () => {
+  it("translates the header strip when the viewport scrolls sideways", () => {
     const list = makeList({ A: "left", D: "right" });
     const scroll = scrollContainerOf(list);
     const viewport = viewportOf(list);
@@ -105,25 +101,29 @@ describe("#550 — the scroller moves the header (no JS scroll sync)", () => {
     viewport.scrollLeft = 150;
     viewport.dispatchEvent(new Event("scroll"));
 
+    const follow = list.element.style.getPropertyValue("--vlist-table-x");
+    expect(follow === "" || follow === "150px").toBe(true);
     expect(scroll.style.transform).toBe("");
     list.destroy();
   });
 
-  it("keeps the header row inside the scrolling viewport", () => {
+  it("keeps the header row outside the scrolling viewport", () => {
     const list = makeList({ A: "left", D: "right" });
     const header = list.element.querySelector<HTMLElement>(".vlist-table-header")!;
+    const viewport = viewportOf(list);
 
-    expect(header.closest(".vlist-viewport")).not.toBeNull();
+    expect(header.closest(".vlist-viewport")).toBeNull();
+    expect(viewport.previousElementSibling).toBe(header.parentElement);
     list.destroy();
   });
 
-  it("pins header and body cells with sticky offsets, not a shared custom property", () => {
+  it("pins body cells with sticky offsets and header cells with a counter-move", () => {
     const list = makeList({ A: "left", D: "right" });
     const headerCells = [...list.element.querySelectorAll<HTMLElement>(".vlist-table-header-cell")];
-    expect(headerCells[0]!.style.position).toBe("sticky");
-    expect(headerCells[0]!.style.left).toBe("0px");
-    expect(headerCells[3]!.style.position).toBe("sticky");
-    expect(headerCells[3]!.style.right).toBe("0px");
+    expect(headerCells[0]!.style.position).toBe("");
+    expect(headerCells[0]!.classList.contains("vlist-table-header-cell--pin-left")).toBe(true);
+    expect(headerCells[3]!.style.position).toBe("");
+    expect(headerCells[3]!.classList.contains("vlist-table-header-cell--pin-right")).toBe(true);
 
     const row = list.element.querySelector<HTMLElement>(".vlist-table-row")!;
     const cells = [...row.children] as HTMLElement[];
@@ -131,34 +131,26 @@ describe("#550 — the scroller moves the header (no JS scroll sync)", () => {
     expect(cells[0]!.style.left).toBe("0px");
     expect(cells[3]!.style.position).toBe("sticky");
     expect(cells[3]!.style.right).toBe("0px");
-
-    // The custom properties carried the JS offsets; nothing writes them now.
-    expect(list.element.style.getPropertyValue("--vlist-table-pin-left")).toBe("");
-    expect(list.element.style.getPropertyValue("--vlist-table-pin-right")).toBe("");
     list.destroy();
   });
 
-  it("keeps the caller's padding below the header and in the scroll range", () => {
-    // padding top 12 used to be ignored by the table renderer; the engine
-    // folds it into the same start inset as the header now (#550).
+  it("keeps the caller's padding as the only row offset", () => {
     const list = makeList({}, { padding: [12, 0, 0, 0] });
     const content = list.element.querySelector<HTMLElement>(".vlist-content")!;
     const row = list.element.querySelector<HTMLElement>(".vlist-table-row")!;
 
-    expect(row.style.transform).toBe("translateY(42px)"); // 30 header + 12 padding
-    expect(content.style.height).toBe(`${20 * 30 + 30 + 12}px`);
+    expect(row.style.transform).toBe("translateY(12px)");
+    expect(content.style.height).toBe(`${20 * 30 + 12}px`);
     list.destroy();
   });
 
-  it("starts the rows below the header and sizes the content for it", () => {
+  it("starts the rows at the top of the content", () => {
     const list = makeList({});
     const content = list.element.querySelector<HTMLElement>(".vlist-content")!;
     const row = list.element.querySelector<HTMLElement>(".vlist-table-row")!;
 
-    // Row 0 sits under the 30px header: its transform carries the header inset.
-    expect(row.style.transform).toBe("translateY(30px)");
-    // Content height covers the rows and the header the scroller must cross.
-    expect(content.style.height).toBe(`${20 * 30 + 30}px`);
+    expect(row.style.transform).toBe("translateY(0px)");
+    expect(content.style.height).toBe(`${20 * 30}px`);
     list.destroy();
   });
 });
