@@ -37,7 +37,7 @@ describe("size gate", () => {
     expect(BUDGET_BYTES).toEqual({
       "Base (createVList)": kb(10.59),
       synthetic: kb(13.22),
-      "synthetic + carousel": kb(18.52),
+      "synthetic + carousel": kb(21.278),
       "synthetic + sortable": kb(16.86),
       createStats: kb(10.83),
       "synthetic + createStats": kb(13.46),
@@ -61,7 +61,7 @@ describe("size gate", () => {
       masonry: kb(15.08),
       tree: kb(15.94),
       search: kb(14.437),
-      carousel: kb(16.15),
+      carousel: kb(19.257),
       vue: kb(10.77),
       svelte: kb(10.67),
       solid: kb(10.73),

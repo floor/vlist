@@ -183,7 +183,10 @@ export const kb = (n: number): number => Math.floor(n * 1024);
 export const BUDGET_BYTES: Record<ScenarioName, number> = {
   "Base (createVList)": kb(10.59),
   synthetic: kb(13.22),
-  "synthetic + carousel": kb(18.52),
+  // The carousel's own input engine (drag, throw, wheel landing): measured
+  // 21572 B gzipped. +1% is 21787.72, so the pin is the smallest kb() value at
+  // or above it. Loading the input half on demand is planned.
+  "synthetic + carousel": kb(21.278),
   "synthetic + sortable": kb(16.86),
   createStats: kb(10.83),
   "synthetic + createStats": kb(13.46),
@@ -197,24 +200,24 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // request.
   a11y: kb(12.51),
   // #550 core inset: measured 14261 B gzipped. +1% is 14403.61, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   selection: kb(14.067),
   data: kb(15.45),
   scrollbar: kb(13.53),
   sortable: kb(14.26),
   // #550 core inset: measured 16549 B gzipped. +1% is 16714.49, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   groups: kb(16.324),
   // #550 core inset: measured 11824 B gzipped. +1% is 11942.24, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   page: kb(11.664),
   snapshots: kb(11.75),
   transition: kb(12.61),
   // #550 core inset: measured 12814 B gzipped. +1% is 12942.14, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   autosize: kb(12.64),
   // #550 core inset: measured 13571 B gzipped. +1% is 13706.71, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   grid: kb(13.386),
   table: kb(16.77),
   // Measured 18957 gzipped on this branch. +1% is 19147, so the pin is the
@@ -233,15 +236,18 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   masonry: kb(15.08),
   tree: kb(15.94),
   // #550 core inset: measured 14636 B gzipped. +1% is 14782.36, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   search: kb(14.437),
-  carousel: kb(16.15),
+  // The carousel's own input engine: measured 19523 B gzipped. +1% is
+  // 19718.23, so the pin is the smallest kb() value at or above it. Loading
+  // the input half on demand is planned.
+  carousel: kb(19.257),
   vue: kb(10.77),
   svelte: kb(10.67),
   solid: kb(10.73),
   react: kb(10.78),
   // #550 core inset: measured 13763 B gzipped. +1% is 13900.63, so the pin is
-  // the smallest kb() value at or above it. Lead + Atlas 12-11, #550 core inset.
+  // the smallest kb() value at or above it. #550 core inset.
   "react + grid": kb(13.576),
 };
 
