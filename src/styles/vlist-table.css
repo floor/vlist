@@ -40,12 +40,18 @@
     margin-inline-end: var(--vlist-table-gutter, 0px);
     background-color: transparent;
     border-bottom: none;
+    /* The row group is headerHeight including its 1px border. In a
+       border-box host the group's content box is 1px shorter, and this
+       strip's own height is headerHeight, so a pinned cell would paint
+       over that border. 100% stops the strip at the content box. */
+    max-height: 100%;
 }
 
 .vlist--table .vlist-table-header-rowgroup {
     position: relative;
     z-index: 6;
     flex-shrink: 0;
+    box-sizing: border-box;
     width: 100%;
     height: var(--vlist-table-header-height, auto);
     background-color: var(--vlist-bg, #ffffff);
