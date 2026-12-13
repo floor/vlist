@@ -106,7 +106,11 @@ jobs:
             if (typeof headSha !== "string" || !/^[0-9a-f]{40}$/.test(headSha)) {
               throw new Error("Invalid pull request head");
             }
-            return { number, action };
+            return { number, action, headSha };
+          }
+
+          export function headsMatch(recordSha, pullSha, runSha) {
+            return typeof runSha === "string" && runSha !== "" && pullSha === runSha && recordSha === runSha;
           }
 
           export function nextLabels(state, move) {
@@ -455,6 +459,8 @@ jobs:
               }
               const pull = await readJson(response);
               if (!pull || pull.number !== record.number) throw new Error("Pull request did not match the record");
+              const pullSha = pull.head && pull.head.sha;
+              if (!headsMatch(record.headSha, pullSha, run.head_sha)) return;
               const actor = run.actor;
               await handleOne(repository, "pull_request", {
                 action: record.action,

@@ -52,11 +52,12 @@ interface Payload {
   comment?: { user?: Actor };
   review?: { user?: Actor };
 }
-interface Recorded { number: number; action: string }
+interface Recorded { number: number; action: string; headSha: string }
 interface Logic {
   LABEL_DEFS: LabelDef[];
   isOutsideActor: (actor: Actor | null) => boolean;
   parseRecord: (text: string) => Recorded;
+  headsMatch: (recordSha: string, pullSha: string, runSha: string) => boolean;
   nextLabels: (state: LabelState, move: Move) => Delta;
   moveFor: (eventName: string, event: Payload) => ParsedMove | null;
 }
@@ -220,9 +221,9 @@ test("the job does not check out, install, or paste the event into the shell", (
   expect(run).toContain("\"/pulls/\" + record.number");
   expect(run).toContain("sender: actor");
   expect(run).toContain("pull_request: pull");
+  expect(run).toContain("if (!headsMatch(record.headSha, pullSha, run.head_sha)) return;");
   expect(run).not.toContain("record.login");
   expect(run).not.toContain("record.sender");
-  expect(run).not.toContain("record.headSha");
 });
 
 test("the workflow file names no internal place or role", () => {
@@ -619,13 +620,33 @@ test("a record without a head sha is rejected", () => {
   }))).toThrow("Invalid pull request head");
 });
 
-test("a valid record keeps the number and the action", () => {
+test("a valid record keeps the number, the action, and the head", () => {
   expect(logic.parseRecord(JSON.stringify({
     number: 4,
     action: "synchronize",
     headSha: HEAD_SHA,
     login: "someone-else",
-  }))).toEqual({ number: 4, action: "synchronize" });
+  }))).toEqual({ number: 4, action: "synchronize", headSha: HEAD_SHA });
+});
+
+test("a head that is not the workflow run head is left alone", () => {
+  const other = "fedcba9876543210fedcba9876543210fedcba98";
+  expect(logic.headsMatch(HEAD_SHA, HEAD_SHA, HEAD_SHA)).toBe(true);
+  expect(logic.headsMatch(other, HEAD_SHA, HEAD_SHA)).toBe(false);
+  expect(logic.headsMatch(HEAD_SHA, other, HEAD_SHA)).toBe(false);
+  expect(logic.headsMatch(HEAD_SHA, HEAD_SHA, other)).toBe(false);
+  expect(logic.headsMatch(HEAD_SHA, HEAD_SHA, "")).toBe(false);
+  const run = script();
+  const gate = run.indexOf("if (!headsMatch(record.headSha, pullSha, run.head_sha)) return;");
+  const apply = run.indexOf("await handleOne(repository, \"pull_request\"");
+  expect(gate).toBeGreaterThan(0);
+  expect(apply).toBeGreaterThan(gate);
+  const intake = readFileSync(resolve(import.meta.dir, "../../.github/workflows/outside-intake.yml"), "utf8");
+  const intakeGate = intake.indexOf("pullSha !== runHeadSha || headSha !== runHeadSha");
+  const intakeWrite = intake.indexOf("discussion + '/comments'");
+  expect(intakeGate).toBeGreaterThan(0);
+  expect(intake.indexOf("process.exit(0);", intakeGate)).toBeGreaterThan(intakeGate);
+  expect(intakeWrite).toBeGreaterThan(intakeGate);
 });
 
 test("the writer re-reads the pull request and decides from that author", () => {
