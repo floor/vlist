@@ -4,7 +4,7 @@
  * Overlay scrollbars (gutter 0, thumb painted): a plain table, and the same
  * on page() with the name column pinned. The header's scroll range and the
  * painted edge of column B (past the pinned name column) are read after the
- * rows exist. Build first.
+ * rows exist. Build first. `test:browser` runs this script.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
