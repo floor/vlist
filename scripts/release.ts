@@ -1427,19 +1427,19 @@ export const parseSizeOutput = (output: string): readonly SizeMeasurement[] => {
 };
 
 const README_SIZE_ROW_RE = /^\| (.*?) \| ([0-9]+\.[0-9]) KB \| ([0-9]+\.[0-9]) KB \|$/;
-const README_SIZE_TAGLINE_RE = /(- \*\*)[0-9]+\.[0-9]( KB gzipped\*\* — composable plugins)/;
 const README_SIZE_BASE_RE =
   /(The base is \*\*)[\d,]+( bytes gzipped\*\*, within the )[0-9]+\.[0-9]( KB budget \()[\d,]+( bytes\)\.)/;
 const README_SIZE_SYNTHETIC_RE = /(Synthetic input is \*\*)[\d,]+( bytes\*\* before plugins)/;
-const README_SIZE_BASE_SENTENCE_RE = /(bundles the base \(\*\*)[0-9]+\.[0-9]( KB gzipped\*\*\))/;
 
 const withThousands = (value: number): string =>
   String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
 /**
- * Rewrites the size table rows and the prose figures in one README from a
+ * Rewrites the size table rows and the budget figures in one README from a
  * measurement. The table is strict — a missing row means the file drifted and
- * the release stops; the prose sentences are refreshed where they still match.
+ * the release stops. The first-load sentence is not a budget figure, so a
+ * release does not rewrite it. The budget sentences are refreshed where they
+ * still match.
  */
 export const refreshReadmeSizes = (
   markdown: string,
@@ -1479,10 +1479,6 @@ export const refreshReadmeSizes = (
   return lines
     .join("\n")
     .replace(
-      README_SIZE_TAGLINE_RE,
-      (_match: string, before: string, after: string) => `${before}${base.gzipped}${after}`,
-    )
-    .replace(
       README_SIZE_BASE_RE,
       (_match: string, a: string, b: string, c: string, d: string) =>
         `${a}${withThousands(base.gzipBytes)}${b}${budgetKB}${c}${withThousands(base.budget)}${d}`,
@@ -1491,10 +1487,6 @@ export const refreshReadmeSizes = (
       README_SIZE_SYNTHETIC_RE,
       (_match: string, before: string, after: string) =>
         `${before}${withThousands(synthetic.gzipBytes)}${after}`,
-    )
-    .replace(
-      README_SIZE_BASE_SENTENCE_RE,
-      (_match: string, before: string, after: string) => `${before}${base.gzipped}${after}`,
     );
 };
 
