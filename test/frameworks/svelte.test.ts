@@ -8,6 +8,9 @@
  * instead of as config fields.
  */
 import { describe, it as baseIt, expect, beforeAll, afterAll } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { sharedCore } from "../../scripts/shared-core";
 
 // Serial under `bun test --concurrent`: every test here mounts into the one
 // document, swaps the same globals (geometry, ResizeObserver, rAF) and, for
@@ -403,5 +406,26 @@ describe("vlist/svelte/attach attachment", () => {
       const vp = m.node.querySelector<HTMLElement>(".vlist-viewport")!;
       expect(vp.style.touchAction).toBe("pan-x pinch-zoom");
     } finally { m.destroy(); }
+  });
+
+  it("guardrail: vlist/svelte never imports svelte/attachments or fromAction", async () => {
+    const srcPath = resolve(import.meta.dir, "../../src/svelte.ts");
+    const src = readFileSync(srcPath, "utf8");
+    expect(src).not.toContain("svelte/attachments");
+    expect(src).not.toContain("fromAction");
+
+    const built = await Bun.build({
+      entrypoints: [srcPath],
+      minify: true,
+      target: "browser",
+      format: "esm",
+      external: ["react", "react-dom", "vue", "svelte", "svelte/attachments", "solid-js"],
+      plugins: [sharedCore],
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+    expect(built.success).toBe(true);
+    const out = await built.outputs[0]!.text();
+    expect(out).not.toContain("svelte/attachments");
+    expect(out).not.toContain("fromAction");
   });
 });
