@@ -4,6 +4,15 @@
      import "vlist/styles/carousel"
    ============================================================================= */
 
+/* The strip follows the hand: say so with the cursor */
+.vlist--draggable .vlist-viewport {
+    cursor: grab;
+}
+
+.vlist--dragging .vlist-viewport {
+    cursor: grabbing;
+}
+
 /* Slide container — clips media and anchors overlay */
 .vlist-carousel-slide {
     position: relative;

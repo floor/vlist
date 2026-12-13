@@ -38,7 +38,7 @@ import type { VListPlugin, PluginContext } from "../../core/types";
 import type { EngineState } from "../../core/state";
 import type { SizeCache } from "../../core/sizes";
 import { createRunwayHandler } from "../../core/runway";
-import { startSyntheticCarousel } from "./input";
+import { createCarouselHandler, type CarouselEngine, type CarouselEngineOwner } from "./handler";
 import { createLayoutEngine } from "./engine";
 import type { SlotConfig, SlotConfigResolver, TextFade } from "./presets";
 import { resolvePreset, hasSlots } from "./presets";
@@ -163,6 +163,8 @@ export function carousel<T extends VListItem = VListItem>(
   const snapDirectional = config?.snapDirection ?? true;
   const snapDuration = config?.snapDuration ?? 400;
   const snapEasing = config?.snapEasing;
+  // With no timing of the caller's, a programmatic move rides the spring a release settles on.
+  const springNav = config?.snapDuration === undefined && snapEasing === undefined;
   const initialIndex = config?.initialIndex ?? 0;
   const peekConfig = config?.peek ?? "auto";
 
@@ -170,6 +172,12 @@ export function carousel<T extends VListItem = VListItem>(
   let scroll: PluginContext<T>["scroll"];
   let sizeCache: SizeCache;
   let storedCtx: PluginContext<T> | null = null;
+  /**
+   * The carousel's own engine (./handler): drag, throw and landing. Null under
+   * `scroll.mode: "native"`, which keeps the native runway, and under the
+   * deprecated vlist/synthetic entry, which brings its own handler.
+   */
+  let engine: CarouselEngine | null = null;
   // A replacement list can install this same plugin before the old list is
   // destroyed. Only the install that still owns the context may clear it.
   let installs = 0;
@@ -341,8 +349,57 @@ export function carousel<T extends VListItem = VListItem>(
   function smoothScrollTo(target: number, duration: number): void {
     // Every programmatic snap passes here, so this is where its deadline is set.
     snapUntil = performance.now() + duration;
-    storedCtx?.scroll.smoothTo(target, duration, snapEasing);
+    if (engine && springNav && duration === snapDuration) engine.springTo(target);
+    else storedCtx?.scroll.smoothTo(target, duration, snapEasing);
   }
+
+  /** The last stop at or before a position; a stop missed by a hair is that stop. */
+  function virtualIndexBefore(pos: number): number {
+    const { vi, frac } = decomposeScroll(pos);
+    return frac > 1 - 1e-6 ? vi + 1 : vi;
+  }
+
+  /** What the carousel's own engine asks and tells (./handler). */
+  const owner: CarouselEngineOwner = {
+    snap: snapEnabled,
+    stops: {
+      nearest: (position: number): number => scrollPositionForVirtual(virtualIndexAtScroll(position)),
+      before: (position: number): number => scrollPositionForVirtual(virtualIndexBefore(position)),
+      next: (stop: number, way: number): number => scrollPositionForVirtual(virtualIndexAtScroll(stop) + way),
+      ahead(position: number, way: number, travel: number): number {
+        // Whole steps from the stop behind: the part of a step already dragged does not count.
+        const page = virtualIndexBefore(position);
+        let vi: number;
+        if (way > 0) {
+          const from = scrollPositionForVirtual(page);
+          vi = page + 1;
+          for (let i = 1; i < realTotal && scrollPositionForVirtual(vi + 1) - from <= travel; i++) vi++;
+        } else {
+          const from = scrollPositionForVirtual(page + 1);
+          vi = page;
+          for (let i = 1; i < realTotal && from - scrollPositionForVirtual(vi - 1) <= travel; i++) vi--;
+        }
+        return scrollPositionForVirtual(vi);
+      },
+    },
+    // One slide fills most of the strip: a throw goes one stop, however fast.
+    single: (): boolean => realTotal > 0 && (lapSize / realTotal) * 2 > engineState.containerSize,
+    onTarget(stop: number): void {
+      const vi = virtualIndexAtScroll(stop);
+      intendedVi = vi;
+      const index = logicalIndexOf(vi);
+      if (index === currentIndex) return;
+      currentIndex = index;
+      storedCtx?.emitter.emit("carousel:change", { index, scrollPosition: scroll.getPixelEquivalent() });
+    },
+    onHold(): void {
+      intendedVi = null;
+      snapUntil = 0;
+    },
+    onDrag(dragging: boolean): void {
+      storedCtx?.dom.root.classList.toggle(`${prefix}--dragging`, dragging);
+    },
+  };
 
   let layoutEngine: ReturnType<typeof createLayoutEngine> | null = null;
 
@@ -410,12 +467,15 @@ export function carousel<T extends VListItem = VListItem>(
         onFold(shift: number) {
           if (intendedVi !== null) intendedVi -= Math.round(shift / lapSize) * realTotal;
         },
-      }, ctx.config.scrollMode === "synthetic"
-        // The runway until the synthetic driver loads, then the driver (./input).
-        ? (config) => startSyntheticCarousel(config,
-          () => ctx.emitter.emit("scroll:mode", { mode: "synthetic" }),
-          (error) => ctx.emitter.emit("error", { error, context: "scroll:mode" }))
-        : createRunwayHandler);
+      }, ctx.config.scrollMode === "native"
+        // Native scrolling on the runway: the browser's own momentum, and a snap once it is idle.
+        ? createRunwayHandler
+        // The carousel's own engine: it owns the hand, the wheel and the landing (./handler).
+        : (config) => {
+          ctx.dom.root.classList.add(`${prefix}--draggable`);
+          if (ctx.config.scrollMode === "synthetic") ctx.emitter.emit("scroll:mode", { mode: "synthetic" });
+          return (engine = createCarouselHandler(config, owner));
+        });
 
       initialScrollPending = true;
   }
@@ -924,7 +984,10 @@ export function carousel<T extends VListItem = VListItem>(
       ctx.hooks.onDestroy(() => {
         installs = Math.max(0, installs - 1);
         localCtx.scroll.cancel();
-        if (storedCtx === localCtx) storedCtx = null;
+        if (storedCtx === localCtx) {
+          storedCtx = null;
+          engine = null;
+        }
       });
     },
 
