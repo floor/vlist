@@ -25,7 +25,7 @@
 <body>
 <header>
   <strong>Carousel: drag, throw and landing</strong>
-  <label><input id="native" type="checkbox"> scroll.mode "native" (the runway, for comparison)</label>
+  <label><input id="slots" type="checkbox"> slot presets (without the carouselKeylines() feature)</label>
 </header>
 <p>Drag with a mouse or a finger and let go: slow, it settles on the nearest slide; fast, it is thrown to a slide ahead.
 Press a moving strip to catch it. Click a slide to bring it forward; the click that ends a drag does nothing. The wheel and the arrow keys land on slides too.</p>
@@ -41,14 +41,14 @@ for (const css of ["vlist.css", "vlist-carousel.css"]) {
   link.href = base + css;
   document.head.append(link);
 }
-const { createVList, carousel } = await import(base + "index.js");
-
-const params = new URLSearchParams(location.search);
-const native = params.get("mode") === "native";
-const toggle = document.getElementById("native");
-toggle.checked = native;
+const { createVList, carousel, carouselKeylines } = await import(base + "index.js");
+// ?layout=slots shows the slot presets, without the Material keylines feature.
+const slots = new URLSearchParams(location.search).get("layout") === "slots";
+const features = slots ? [] : [carouselKeylines()];
+const toggle = document.getElementById("slots");
+toggle.checked = slots;
 toggle.addEventListener("change", () => {
-  location.search = toggle.checked ? "?mode=native" : "";
+  location.search = toggle.checked ? "?layout=slots" : "";
 });
 
 const CASES = [
@@ -80,8 +80,7 @@ for (const spec of CASES) {
     orientation: spec.vertical ? "vertical" : "horizontal",
     items: Array.from({ length: 12 }, (_, id) => ({ id })),
     item: { height: spec.vertical ? 420 : 220, width: spec.width ?? 240, template },
-    ...(native ? { scroll: { mode: "native" } } : {}),
-  }, [carousel(spec.options)]);
+  }, [carousel({ ...spec.options, features })]);
   window.lists[spec.id] = list;
   const show = () => {
     const state = list.getCarouselState();

@@ -7,7 +7,7 @@
  * throw to a stop ahead, a slow one settles on the nearest, and a strip without
  * stops coasts.
  *
- * It is a logical scroll handler like the runway and the synthetic driver: the
+ * It is a logical scroll handler like the synthetic driver: the
  * position is `state.scrollPosition`, rendered through `state.baseOffset`, and
  * folded back toward the home lap by whole laps.
  *

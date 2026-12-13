@@ -341,11 +341,11 @@ const main = async (): Promise<void> => {
       treeShakeFailures.push({ scenario: scenario.name, leaked: "synthetic", marker: syntheticMarker });
     }
 
-    // The private runway engine belongs exclusively to the carousel plugin.
-    // The native runway factor read distinguishes it from synthetic wrap folding.
-    const runwayMarker = ".runwayFactor";
-    if (new TextDecoder().decode(output).includes(runwayMarker) !== (scenario.imports.includes("carousel"))) {
-      treeShakeFailures.push({ scenario: scenario.name, leaked: "runway", marker: runwayMarker });
+    // The carousel's own engine belongs exclusively to the carousel plugin.
+    // Its touch-action write distinguishes it from the synthetic driver's.
+    const engineMarker = "pinch-zoom pan-";
+    if (new TextDecoder().decode(output).includes(engineMarker) !== (scenario.imports.includes("carousel"))) {
+      treeShakeFailures.push({ scenario: scenario.name, leaked: "carousel engine", marker: engineMarker });
     }
 
     // ── Tree-shaking verification ─────────────────────────────────
