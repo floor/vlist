@@ -15,7 +15,7 @@ import type { VListItem } from "../../types";
 import type { VListPlugin } from "../../core/types";
 import type { TableColumn, TableLayout, ColumnPinEvent, ColumnResizeEvent } from "./types";
 import type { TableFeature } from "./feature";
-import { syncTableScrollRange } from "./timeline";
+import { syncTableScrollRange, syncTableScrollRangeSettled } from "./timeline";
 
 // =============================================================================
 // Types
@@ -208,7 +208,11 @@ export function columnPin<T extends VListItem = VListItem>(
         if (paging && !intoViewport) dom.viewport.scrollLeft = 0;
         dom.root.classList.toggle(rootPinnedClass, intoViewport);
         // Pinning toggles overflow-x, which changes the live scroll range.
-        syncTableScrollRange(dom.root, dom.viewport);
+        // On a page table that read can land before the box shrinks, so the
+        // range is taken again on the next frame. Other tables have a
+        // viewport resize observer and the immediate read is the one they use.
+        if (paging) syncTableScrollRangeSettled(dom.root, dom.viewport);
+        else syncTableScrollRange(dom.root, dom.viewport);
         // The fallback offset lives on the root. An inactive timeline computes
         // none on its own; this clears an offset the fallback wrote.
         if (paging && !intoViewport) dom.root.style.removeProperty("--vlist-table-x");

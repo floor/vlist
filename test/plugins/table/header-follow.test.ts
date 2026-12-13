@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
-import { syncTableScrollRange, tableScrollTimeline } from "../../../src/plugins/table/timeline";
+import {
+  syncTableScrollRange,
+  syncTableScrollRangeSettled,
+  tableScrollTimeline,
+} from "../../../src/plugins/table/timeline";
 
 const cssPath = join(import.meta.dir, "../../..", "src/styles/vlist-table.css");
 
@@ -44,6 +48,39 @@ test("tableScrollTimeline answers once", () => {
   const first = tableScrollTimeline();
   expect(tableScrollTimeline()).toBe(first);
   expect(typeof first).toBe("boolean");
+});
+
+test("a settled scroll range is read again once the pinned page box has a width", () => {
+  registerDOM();
+  const prev = globalThis.requestAnimationFrame;
+  let frame: FrameRequestCallback | null = null;
+  globalThis.requestAnimationFrame = (cb: FrameRequestCallback): number => {
+    frame = cb;
+    return 1;
+  };
+  try {
+    const host = document.createElement("div");
+    const viewport = document.createElement("div");
+    host.appendChild(viewport);
+    document.body.appendChild(host);
+    let scrollWidth = 300;
+    let clientWidth = 300;
+    Object.defineProperty(viewport, "scrollWidth", { get: () => scrollWidth });
+    Object.defineProperty(viewport, "clientWidth", { get: () => clientWidth });
+    Object.defineProperty(host, "clientWidth", { get: () => clientWidth });
+    syncTableScrollRangeSettled(host, viewport);
+    expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("0px");
+    scrollWidth = 900;
+    clientWidth = 400;
+    if (!frame) throw new Error("no frame was scheduled");
+    frame(0);
+    expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
+    expect(host.style.getPropertyValue("--vlist-table-gutter")).toBe("0px");
+    host.remove();
+  } finally {
+    globalThis.requestAnimationFrame = prev;
+    unregisterDOM();
+  }
 });
 
 test("syncTableScrollRange clamps when nothing overflows", () => {
