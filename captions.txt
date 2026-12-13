@@ -17,3 +17,7 @@ data-table/branch-auto-scroll0.png  Branch, Auto, custom bar on, Rows + Cols, gr
 data-table/branch-auto-mid.png  Branch, Auto, custom bar on, Rows + Cols, groups, mid-list.
 data-table/branch-synthetic-scroll0.png  Branch, Synthetic, custom bar on, Rows + Cols, groups, scroll 0.
 data-table/branch-synthetic-mid.png  Branch, Synthetic, custom bar on, Rows + Cols, groups, mid-list.
+data-table/old-auto-scroll0.png  vlist 3.9.0, Auto, custom bar on, Rows + Cols, groups, scroll 0.
+data-table/old-auto-mid.png  vlist 3.9.0, Auto, custom bar on, Rows + Cols, groups, mid-list.
+data-table/old-synthetic-scroll0.png  vlist 3.9.0, Synthetic, custom bar on, Rows + Cols, groups, scroll 0.
+data-table/old-synthetic-mid.png  vlist 3.9.0, Synthetic, custom bar on, Rows + Cols, groups, mid-list.
