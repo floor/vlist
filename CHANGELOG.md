@@ -13,8 +13,11 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ### Changed
 
-- The published size is about 11 KB gzipped on first load when the bundler splits the scroll driver, plus a 6.2 KB driver loaded later, or about 17 KB when the bundler inlines it. The size table's base row remains the budget build with that driver external.
 - With the search bar hidden (`position: "none"`), a printable key is ignored once the query matches nothing, so one Backspace brings the list back.
+
+### Documentation
+
+- The published size is about 11 KB gzipped on first load when the bundler splits the scroll driver, plus a 6.2 KB driver loaded later, or about 17 KB when the bundler inlines it. The size table's base row remains the budget build with that driver external.
 
 ## [3.9.1] - 2026-12-11
 

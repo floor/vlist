@@ -164,7 +164,7 @@ The touch-only `.vlist-item--touch-sort` class suppresses selection and callouts
 
 Each row is one tree-shaken total from `bun run size`, not an amount to add to another row. A plugin row is the native default factory plus that plugin. A framework row adds that entry, with the framework itself external. The base row leaves the lazy scroll driver external. The base is **10,703 bytes gzipped**, within the 10.6 KB budget (10,844 bytes). `bun run size` fails if a scenario fails to build, an unused plugin leaks into a bundle, or any published size exceeds its gzip budget. The alias row measures the same source factory; the distributed alias re-exports it without duplicating the implementation. Synthetic input is **13,366 bytes** before plugins.
 
-About 11 KB gzipped on first load with a code-splitting bundler (Vite, SvelteKit, `bun --splitting`), plus a 6.2 KB scroll driver loaded later; about 17 KB if the bundler inlines it. That driver is `synthetic-driver.js`, loaded when a list passes the browser's size limit; until it arrives the list scrolls natively.
+About 11 KB gzipped on first load with a code-splitting bundler (Vite, SvelteKit, `bun --splitting`), plus a 6.2 KB scroll driver loaded later; about 17 KB if the bundler inlines it. That driver is `synthetic-driver.js`, loaded when `scroll.mode` is `"synthetic"` or when a list passes the browser's size limit; until it arrives the list scrolls natively.
 
 Bundlephobia's badge measures the package's root entry, which re-exports every plugin, minified and gzipped as one bundle.
 
