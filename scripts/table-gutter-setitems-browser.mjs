@@ -146,7 +146,9 @@ async function paintedEdge(page) {
     const edge = (y) => {
       const line = Math.max(0, Math.min(canvas.height - 1, Math.round(y)));
       const data = ctx.getImageData(0, line, canvas.width, 1).data;
-      for (let x = 0; x < canvas.width; x++) {
+      // Pixel 0 is the list's own border, which is the same colour. The
+      // column edge is the next red pixel in from that border.
+      for (let x = 4; x < canvas.width; x++) {
         const i = x * 4;
         if (data[i] > 180 && data[i + 1] < 90 && data[i + 2] < 140) return x;
       }
