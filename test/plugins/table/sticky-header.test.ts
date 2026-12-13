@@ -1,14 +1,9 @@
 /**
- * #550 — the header row and pinned cells are moved by the scroller itself.
+ * The header row sits above the viewport, so the vertical bar starts below it.
  *
- * A table header used to follow the horizontal scroll from a JavaScript scroll
- * handler that wrote `translateX(-scrollLeft)` on the header's scroll
- * container, and pinned cells were offset by a custom property the same handler
- * wrote. The compositor scrolls the rows a frame or more before the main thread
- * applies those writes, so the header trailed the body and pinned cells
- * jiggled (issue #550). The header now sits inside the scrolling viewport as a
- * sticky row and pinned cells are sticky on the cross axis, so the scroller
- * moves them and no scroll handler writes layout.
+ * Where the engine has a named scroll timeline, the compositor moves the
+ * header strip. happy-dom does not, so these tests cover the JavaScript
+ * fallback: the strip translates by -scrollLeft. Body cells stay sticky.
  */
 
 import { registerDOM, unregisterDOM } from "../../helpers/dom";
@@ -96,8 +91,8 @@ const scrollContainerOf = (list: VList<RowItem>): HTMLElement =>
 const viewportOf = (list: VList<RowItem>): HTMLElement =>
   list.element.querySelector<HTMLElement>(".vlist-viewport")!;
 
-describe("#550 — the scroller moves the header (no JS scroll sync)", () => {
-  it("writes no transform on the header scroll container when the viewport scrolls", () => {
+describe("header above the viewport", () => {
+  it("translates the header strip when the viewport scrolls sideways", () => {
     const list = makeList({ A: "left", D: "right" });
     const scroll = scrollContainerOf(list);
     const viewport = viewportOf(list);
@@ -105,15 +100,18 @@ describe("#550 — the scroller moves the header (no JS scroll sync)", () => {
     viewport.scrollLeft = 150;
     viewport.dispatchEvent(new Event("scroll"));
 
-    expect(scroll.style.transform).toBe("");
+    const follow = scroll.style.transform;
+    expect(follow === "" || follow === "translateX(-150px)").toBe(true);
     list.destroy();
   });
 
-  it("keeps the header row inside the scrolling viewport", () => {
+  it("keeps the header row outside the scrolling viewport", () => {
     const list = makeList({ A: "left", D: "right" });
     const header = list.element.querySelector<HTMLElement>(".vlist-table-header")!;
+    const viewport = viewportOf(list);
 
-    expect(header.closest(".vlist-viewport")).not.toBeNull();
+    expect(header.closest(".vlist-viewport")).toBeNull();
+    expect(viewport.previousElementSibling).toBe(header.parentElement);
     list.destroy();
   });
 

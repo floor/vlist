@@ -20,6 +20,7 @@ import type { SizeCache } from "../../core/sizes";
 import { createTableLayout } from "./layout";
 import { createTableHeader, toSorts } from "./header";
 import { createTableRenderer, type TableRendererInstance } from "./renderer";
+import { syncTableScrollRange, tableScrollTimeline } from "./timeline";
 
 import type {
   TableConfig,
@@ -131,7 +132,7 @@ export function table<T extends VListItem = VListItem>(
   }
 
   let tableLayout: TableLayout<T> | null = null;
-  let tableHeader: (TableHeader<T> & { syncScroll?: (scrollLeft: number) => void }) | null = null;
+  let tableHeader: (TableHeader<T> & { syncScroll: (scrollLeft: number) => void }) | null = null;
   let tableRenderer: TableRendererInstance<T> | null = null;
   // A replacement list can install this same plugin before the old list is
   // destroyed. Only the install that still owns the header and renderer may clear them.
@@ -339,10 +340,15 @@ export function table<T extends VListItem = VListItem>(
     tableHeader?.update(tableLayout);
     tableRenderer?.updateColumnLayout(tableLayout);
     storedCtx.dom.content.style.minWidth = `${tableLayout.totalWidth}px`;
+    syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
   }
 
   function resizeColumns(width: number): void {
     if (!tableLayout || !storedCtx) return;
+    // A classic vertical bar appearing changes clientWidth by the gutter
+    // without a column-width change. The scroll range has to see that even
+    // when the width guard below skips resolve().
+    syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
     // Core runs the resize hooks when either viewport axis changes. A
     // height-only change is what a horizontal scrollbar appearing or
     // disappearing produces on a classic-scrollbar platform; the column
@@ -362,8 +368,8 @@ export function table<T extends VListItem = VListItem>(
   // =========================================================================
 
   // The header row's height: the explicit headerHeight, else the row height,
-  // else 40. It is only the header's own height. Rows start at the caller's
-  // padding.
+  // else 40. The row sits above the viewport, so this is only the header's
+  // own height. Rows start at the caller's padding.
   const headerHeightValue = config.headerHeight ??
     (typeof config.rowHeight === "number" ? config.rowHeight : 40);
 
@@ -521,6 +527,24 @@ export function table<T extends VListItem = VListItem>(
       tableHeader.rebuild(tableLayout);
       if (sorts.length) tableHeader.updateSort(sorts);
       dom.content.style.minWidth = `${tableLayout.totalWidth}px`;
+      syncTableScrollRange(dom.root, dom.viewport);
+
+      // Horizontal scrolling does not move the vertical pipeline, so
+      // onAfterScroll never sees a sideways drag. The listener is the
+      // fallback for engines without the named scroll timeline. Where the
+      // timeline exists, the compositor moves the strip and this stays off.
+      let lastSyncedScrollLeft = NaN;
+      const syncHeaderFollow = (): void => {
+        const left = dom.viewport.scrollLeft;
+        if (left === lastSyncedScrollLeft) return;
+        lastSyncedScrollLeft = left;
+        tableHeader?.syncScroll(left);
+      };
+      const followOnScroll = !tableScrollTimeline();
+      if (followOnScroll) {
+        dom.viewport.addEventListener("scroll", syncHeaderFollow, { passive: true });
+        syncHeaderFollow();
+      }
 
       // ── Create table renderer ───────────────────────────────────
       tableRenderer = createTableRenderer<T>(
@@ -646,6 +670,9 @@ export function table<T extends VListItem = VListItem>(
       ctx.hooks.onDestroy((): void => {
         installs = Math.max(0, installs - 1);
         offResize();
+        if (followOnScroll) dom.viewport.removeEventListener("scroll", syncHeaderFollow);
+        dom.root.style.removeProperty("--vlist-table-max-x");
+        dom.root.style.removeProperty("--vlist-table-gutter");
         localHeader?.destroy();
         if (tableHeader === localHeader) tableHeader = null;
         localRenderer?.destroy();

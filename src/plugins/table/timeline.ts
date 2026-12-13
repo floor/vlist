@@ -1,0 +1,24 @@
+/** Scroll-driven header follow, decided once.
+ *
+ * The header is a sibling of the viewport, so an anonymous `scroll()` timeline
+ * is the wrong check: it can be true where `timeline-scope` is missing, and
+ * the header would then stay put. All three named features are required.
+ * happy-dom has no `CSS.supports` and takes the JS path.
+ */
+let timeline: boolean | null = null;
+
+export function tableScrollTimeline(): boolean {
+  if (timeline !== null) return timeline;
+  const css = typeof CSS !== "undefined" ? CSS : undefined;
+  timeline = !!css && typeof css.supports === "function"
+    && css.supports("timeline-scope: --a")
+    && css.supports("scroll-timeline: --a inline")
+    && css.supports("animation-timeline: --a");
+  return timeline;
+}
+
+/** Live horizontal range. Layout changes only. */
+export function syncTableScrollRange(root: HTMLElement, viewport: HTMLElement): void {
+  const max = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+  root.style.setProperty("--vlist-table-max-x", `${max}px`);
+}

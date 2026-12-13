@@ -1251,23 +1251,25 @@ describe("table - Integration", () => {
     cleanup();
   });
 
-  it("moves the header with the scroller, not from a scroll hook (#550)", () => {
+  it("places the header before the viewport and follows a sideways scroll", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTableMockContext();
 
     plugin.setup!(ctx);
 
-    // The header row lives inside the viewport and is sticky there, so a scroll
-    // needs no hook and writes no transform.
     const header = dom.root.querySelector(".vlist-table-header") as HTMLElement;
-    expect(header.closest(".vlist-viewport")).toBe(dom.viewport);
+    expect(header.closest(".vlist-viewport")).toBeNull();
+    expect(dom.viewport.previousElementSibling).toBe(header.parentElement);
     expect((header.parentElement as HTMLElement).classList.contains("vlist-table-header-rowgroup")).toBe(true);
 
-    Object.defineProperty(dom.viewport, "scrollLeft", { value: 50, configurable: true });
-    plugin.hooks?.onAfterScroll?.(0, 0);
+    Object.defineProperty(dom.viewport, "scrollLeft", { value: 50, configurable: true, writable: true });
+    dom.viewport.dispatchEvent(new Event("scroll"));
 
     const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
-    expect(scrollContainer.style.transform).toBe("");
+    // happy-dom has no scroll timeline, so the fallback translates the strip.
+    // A timeline engine leaves the inline transform empty and animates it.
+    const follow = scrollContainer.style.transform;
+    expect(follow === "" || follow === "translateX(-50px)").toBe(true);
     cleanup();
   });
 

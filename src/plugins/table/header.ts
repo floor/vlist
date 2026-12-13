@@ -43,7 +43,7 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   onSort?: (event: ColumnSortEvent) => void,
   onClick?: (event: ColumnClickEvent) => void,
   multiSort: boolean = false,
-): TableHeader<T> => {
+): TableHeader<T> & { syncScroll: (scrollLeft: number) => void } => {
   const rowgroup = document.createElement("div");
   rowgroup.setAttribute("role", "rowgroup");
 
@@ -59,11 +59,11 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   element.appendChild(scrollContainer);
 
   rowgroup.appendChild(element);
-  // The header row is the viewport's first child and sticks to its top (#550):
-  // the scroller moves it horizontally with the rows and pins it vertically.
-  // The sticky box is styled in vlist-table.css from --vlist-table-header-height.
+  // Above the viewport, so the vertical bar starts below the header. The
+  // strip inside follows the viewport's horizontal scroll (a scroll timeline
+  // where the engine has one, syncScroll otherwise).
   rowgroup.className = `${classPrefix}-table-header-rowgroup`;
-  viewport.insertBefore(rowgroup, viewport.firstChild);
+  root.insertBefore(rowgroup, viewport);
 
   const cells = scrollContainer.children as unknown as ArrayLike<
     HTMLElement & { _sort?: HTMLElement }
@@ -212,6 +212,12 @@ export const createTableHeader = <T extends VListItem = VListItem>(
       setAttr(cell, "aria-sort", sortIdx === 0 && (s!.direction === "asc" ? "ascending" : "descending"));
       setDesc(cell, sortIdx > 0);
     }
+  };
+
+  const syncScroll = (scrollLeft: number): void => {
+    // A zero leaves no inline translate, so unpinning a page table does not
+    // keep the viewport's last offset on the strip.
+    scrollContainer.style.transform = scrollLeft === 0 ? "" : `translateX(${-scrollLeft}px)`;
   };
 
   const onPointerDown = (e: PointerEvent): void => {
@@ -399,5 +405,6 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     show,
     hide,
     destroy,
-  } as TableHeader<T>;
+    syncScroll,
+  };
 };

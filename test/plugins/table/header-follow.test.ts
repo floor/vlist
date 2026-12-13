@@ -1,0 +1,34 @@
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { registerDOM, unregisterDOM } from "../../helpers/dom";
+import { syncTableScrollRange } from "../../../src/plugins/table/timeline";
+
+const cssPath = join(import.meta.dir, "../../..", "src/styles/vlist-table.css");
+
+test("the header follow stylesheet names the timeline and both directions", () => {
+  const css = readFileSync(cssPath, "utf8");
+  expect(css).toContain(
+    "@supports (timeline-scope: --vlist-table-x) and (scroll-timeline-name: --vlist-table-x) and (animation-timeline: --vlist-table-x)",
+  );
+  expect(css).toContain("scroll-timeline-axis: inline");
+  expect(css).toContain("animation-duration: auto");
+  expect(css).toContain("animation-duration: 0s !important");
+  expect(css).toContain("@keyframes vlist-table-header-x-rtl");
+  expect(css).toContain("translateX(calc(-1 * var(--vlist-table-max-x, 0px)))");
+  expect(css).not.toContain("margin-bottom: calc(-1 * var(--vlist-table-header-height");
+});
+
+test("syncTableScrollRange writes the viewport's scroll range", () => {
+  registerDOM();
+  try {
+    const host = document.createElement("div");
+    const viewport = document.createElement("div");
+    Object.defineProperty(viewport, "scrollWidth", { value: 800 });
+    Object.defineProperty(viewport, "clientWidth", { value: 300 });
+    syncTableScrollRange(host, viewport);
+    expect(host.style.getPropertyValue("--vlist-table-max-x")).toBe("500px");
+  } finally {
+    unregisterDOM();
+  }
+});

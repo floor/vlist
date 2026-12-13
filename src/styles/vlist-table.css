@@ -28,27 +28,35 @@
     container-type: inline-size;
 }
 
-/* Header is in flex flow — no absolute positioning needed. It sits inside the
-   scrolling viewport as the sticky first row (#550), so it must not clip: an
-   overflow box here would become the scrollport its pinned cells stick to. */
+/* Header is a flex item above the viewport, so the vertical bar starts below
+   it. The row group keeps the background and the bottom border across the
+   full width. */
 .vlist--table .vlist-table-header {
     position: static;
-    overflow: visible;
+    overflow: hidden;
+    background-color: transparent;
+    border-bottom: none;
 }
 
-/* The header row rides the viewport's scroller (#550): the row group is the
-   sticky first child, so the compositor moves it with the rows and pins it.
-   Its top follows the caller's page band (--vlist-page-pad); the negative
-   bottom margin cancels the row's flow space, so the rows keep their offsets
-   and start below it through the engine's start inset. It spans the table's
-   full width, and a table narrower than its container keeps a full-width
-   header. */
 .vlist--table .vlist-table-header-rowgroup {
+    position: relative;
+    z-index: 6;
+    flex-shrink: 0;
+    width: 100%;
+    height: var(--vlist-table-header-height, auto);
+    background-color: var(--vlist-bg, #ffffff);
+    border-bottom: 1px solid var(--vlist-border, #e5e7eb);
+}
+
+/* page() sticks the header under the caller's band. An unpinned page table
+   scrolls with the document, so the row group has to be as wide as the
+   columns. A pinned one scrolls the viewport and stays the container's width. */
+.vlist--page.vlist--table > .vlist-table-header-rowgroup {
     position: sticky;
     top: var(--vlist-page-pad, 0px);
-    z-index: 6;
-    height: var(--vlist-table-header-height, auto);
-    margin-bottom: calc(-1 * var(--vlist-table-header-height, 0px));
+}
+
+.vlist--page.vlist--table:not(.vlist--table-pinned) > .vlist-table-header-rowgroup {
     width: max-content;
     min-width: 100%;
 }
@@ -162,6 +170,50 @@
    flex direction is the only thing that would reorder them. */
 .vlist-table-row:dir(rtl) {
     flex-direction: row-reverse;
+}
+
+/* The strip follows the viewport's inline scroll on the compositor, where
+   the engine has all three named timeline features. An anonymous scroll()
+   timeline is the wrong check: the header is the viewport's sibling, so a
+   browser that has scroll() and not timeline-scope would leave the strip
+   where it is. Elsewhere header.ts writes the same translation.
+   Duration stays `auto`. The animation shorthand's omitted duration is 0s,
+   and `animation-duration: 0s !important` snaps the strip to the end
+   keyframe (the far edge). A 0.01ms reset still tracks. Do not set 0s. */
+@supports (timeline-scope: --vlist-table-x) and (scroll-timeline-name: --vlist-table-x) and (animation-timeline: --vlist-table-x) {
+    .vlist--table {
+        timeline-scope: --vlist-table-x;
+    }
+
+    .vlist--table > .vlist-viewport {
+        scroll-timeline-name: --vlist-table-x;
+        scroll-timeline-axis: inline;
+    }
+
+    .vlist-table-header-scroll {
+        animation-name: vlist-table-header-x;
+        animation-duration: auto;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
+        animation-timeline: --vlist-table-x;
+    }
+
+    /* RTL progress runs scrollLeft 0 → -max, the same direction as LTR's
+       0 → +max. The header translation is the opposite sign, not a reverse
+       of the LTR keyframes (that reverse would run -max → 0). */
+    .vlist-table-header-scroll:dir(rtl) {
+        animation-name: vlist-table-header-x-rtl;
+    }
+}
+
+@keyframes vlist-table-header-x {
+    from { transform: translateX(0); }
+    to { transform: translateX(calc(-1 * var(--vlist-table-max-x, 0px))); }
+}
+
+@keyframes vlist-table-header-x-rtl {
+    from { transform: translateX(0); }
+    to { transform: translateX(var(--vlist-table-max-x, 0px)); }
 }
 
 /* Header cell */
@@ -675,7 +727,9 @@
    ============================================================================= */
 
 [data-theme-mode="dark"] .vlist-table-header,
-.dark .vlist-table-header {
+[data-theme-mode="dark"] .vlist--table .vlist-table-header-rowgroup,
+.dark .vlist-table-header,
+.dark .vlist--table .vlist-table-header-rowgroup {
     background-color: var(--vlist-bg, #111827);
     color: var(--vlist-text-muted, #9ca3af);
     border-bottom-color: var(--vlist-border, #374151);
@@ -733,7 +787,9 @@
 
 @media (prefers-color-scheme: dark) {
     :root:not([data-theme-mode="light"]):not([data-theme-mode="dark"])
-        .vlist-table-header {
+        .vlist-table-header,
+    :root:not([data-theme-mode="light"]):not([data-theme-mode="dark"])
+        .vlist--table .vlist-table-header-rowgroup {
         background-color: var(--vlist-bg, #111827);
         color: var(--vlist-text-muted, #9ca3af);
         border-bottom-color: var(--vlist-border, #374151);
