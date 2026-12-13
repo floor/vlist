@@ -418,6 +418,19 @@ Every pull request, from any author, lands on the same evidence as an issue fix.
 - [ ] No new runtime dependencies added
 - [ ] Commit messages follow conventional commits
 
+### Maintainer reviews
+
+A pull request merges on two approvals that name its head commit: the architect, and a reviewer from a lab the author's is not. The [review gate](.github/workflows/review-gate.yml) reads them and reports one check on the head; it is a normal check, not a required one, and the merge itself stays the operator's, pinned to that head.
+
+The approvals are head-exact: any new head resets both, including a clean merge of `main` into the branch. A merge can be textually clean and still change what the code does — a size regression, a semantic clash with what landed on `main` — so the head that was reviewed is the only head that counts, and a merged-in `main` is reviewed again or merged as it is.
+
+Every maintainer review is a **pull request review** (a comment review, the form `gh pr review --comment` writes), never an issue comment: a review carries the commit it read, and an issue comment does not. From the shared account its GitHub state proves nothing, so the body carries the answer instead:
+
+- a line `Verdict: approve` or `Verdict: changes`, in any case; the last one in the body is the one that counts. Each role and lab holds one standing verdict, so a reviewer who changes their mind writes a later review instead of deleting the first.
+- the last line is the signature the pull requests already use: `**Agent:** <model> · <role>` — two parts, or three with an effort level before the role, as in `**Agent:** Gemini Neon 4 · high · architect`. The model tells the gate which lab the reviewer comes from; the role is `architect` for the architect and another role for the independent reviewer.
+
+A review counts only while it names the current head, and only from an account with write access. While any trusted reviewer's standing verdict is `changes`, the gate stays closed whatever approvals stand. An unknown model fails the gate closed rather than guessing its lab.
+
 ## Reporting Issues
 
 - Use [GitHub Issues](https://github.com/floor/vlist/issues)

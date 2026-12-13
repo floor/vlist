@@ -1,0 +1,146 @@
+name: Review gate
+
+# The rule (vaults/vlist/process.md, owner 2026-12-13): a pull request merges
+# only on two approvals that name the head it is merged at — the architect, and
+# a reviewer from a lab the author's is not. This workflow turns that rule into
+# a check on that head commit.
+#
+# It never runs on the pull request's own events: "Review gate record" records
+# them with an empty token, and this workflow runs from the default branch on
+# that record. So the rule it runs is the default branch's, never a fork's, and
+# its token can publish even for a pull request from a fork.
+#
+# It is a normal check, not a required one: marking a check required is a
+# repository setting. merge-train.sh already refuses a merge unless every check
+# concludes SUCCESS, so a failed gate stops the train like any other check.
+#
+# The check is created with the Checks API on the pull request's head SHA rather
+# than left to a job's own check run, for one reason: a job's check lands on the
+# head too, and a run that goes red and later green at the same head would leave
+# the red one in the rollup for good. This check is one run per head, updated on
+# every event, so the head shows one current state. Nothing here swallows an
+# error: a run that cannot publish fails, rather than reporting a pass it did
+# not prove.
+#
+# Output carries labs and roles only: the repository is public, and no seat
+# name, pane or tracker id belongs in it.
+on:
+  workflow_run:
+    workflows: ["Review gate record"]
+    types: [completed]
+
+permissions: {}
+
+# The writer is serialized per head. Two runs at one head would otherwise PATCH
+# the check in whatever order they finish, or both create it; queued, one reads
+# after the other's publish. A run still pending when a newer one is queued is
+# cancelled, and that run sits here on the default branch, outside the pull
+# request's rollup — where a CANCELLED check would stop merge-train.
+concurrency:
+  group: review-gate-${{ github.event.workflow_run.head_sha }}
+  cancel-in-progress: false
+jobs:
+  gate:
+    name: Publish review gate
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+       github.event.workflow_run.event == 'pull_request_review')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      checks: write
+    steps:
+      - name: Download the record
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: review-gate-event
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: record
+
+      # The default branch's copy: the code that judges a pull request is never
+      # the pull request's own.
+      - name: Check out the rule
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Evaluate the rule and publish the check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          record=record/review-gate-event.json
+          number=$(jq -r '.number' "$record")
+          recorded=$(jq -r '.headSha' "$record")
+          if ! [[ $number =~ ^[0-9]+$ ]] || ! [[ $recorded =~ ^[0-9a-f]{40}$ ]]; then
+            echo "the record is not a pull request number and a head"; exit 1
+          fi
+          # The three heads must agree: the one the event recorded, the one the
+          # pull request is at now, and the one the recording run ran on. A run
+          # that outlived its head publishes nothing; the newer event will.
+          pull_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq '.head.sha')
+          if [ "$pull_head" != "$RUN_HEAD" ] || [ "$recorded" != "$RUN_HEAD" ]; then
+            echo "recorded $recorded, pull request at $pull_head, run at $RUN_HEAD: nothing to publish"
+            exit 0
+          fi
+
+          fetch() {
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/reviews" > "$1"
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls/$number/commits" > "$2"
+          }
+
+          publish() {
+            local status=$1 summary=$2 conclusion=failure title="Approvals missing"
+            if [ "$status" -eq 0 ]; then conclusion=success; title="Two approvals at the head"; fi
+            local existing
+            existing=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RUN_HEAD/check-runs?check_name=Review%20gate&per_page=100" \
+              --jq '[.check_runs[] | select(.app.slug == "github-actions") | .id][0] // empty')
+            jq -n --arg name "Review gate" --arg sha "$RUN_HEAD" --arg conclusion "$conclusion" \
+                  --arg title "$title" --arg summary "$summary" \
+              '{name:$name, head_sha:$sha, status:"completed", conclusion:$conclusion,
+                output:{title:$title, summary:$summary}}' > "$RUNNER_TEMP/check.json"
+            if [ -n "$existing" ]; then
+              jq 'del(.name, .head_sha)' "$RUNNER_TEMP/check.json" > "$RUNNER_TEMP/update.json"
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$existing" --input "$RUNNER_TEMP/update.json" > /dev/null
+            else
+              gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" --input "$RUNNER_TEMP/check.json" > /dev/null
+            fi
+            echo "published: $conclusion — $summary"
+          }
+
+          # Two runs at the same head answer in whatever order they finish. Each
+          # one publishes from the reviews it read, so the one that publishes
+          # last must have read after every change the other made: it re-reads,
+          # and publishes again until a read confirms the one it evaluated. A
+          # verdict from an input that has moved is a wrong green.
+          settled=0
+          for round in 1 2 3; do
+            fetch "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP/commits.json"
+            read_digest=$(bun run scripts/review-gate.ts --digest "$RUNNER_TEMP/reviews.json")
+            status=0
+            summary=$(bun run scripts/review-gate.ts "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP/commits.json" "$RUN_HEAD") || status=$?
+            if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+              echo "the rule could not read the reviews and commits (exit $status)"; exit 1
+            fi
+            echo "round $round: $summary"
+            publish "$status" "$summary"
+
+            fetch "$RUNNER_TEMP/reviews.next.json" "$RUNNER_TEMP/commits.next.json"
+            next_digest=$(bun run scripts/review-gate.ts --digest "$RUNNER_TEMP/reviews.next.json")
+            if [ "$read_digest" = "$next_digest" ]; then settled=1; break; fi
+            mv "$RUNNER_TEMP/reviews.next.json" "$RUNNER_TEMP/reviews.json"
+            mv "$RUNNER_TEMP/commits.next.json" "$RUNNER_TEMP/commits.json"
+          done
+          if [ "$settled" -ne 1 ]; then
+            echo "the reviews kept changing across three rounds: no verdict stands"; exit 1
+          fi
