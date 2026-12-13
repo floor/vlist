@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Added
+
+- Svelte 5 attachment entry `vlist/svelte/attach` exporting `vlistAttachment` (and `onVListEvent`) for `{@attach ...}` (Svelte 5.32+). Takes a getter returning the same `config`, `plugins`, `onInstance` and `create` options as the `vlist` action, updating `config.items` in place via `setItems` without rebuilding the list while keeping `vlist/svelte` free of `svelte/attachments` for Svelte 4 compatibility (#573).
+
 ## [3.10.0] - 2026-12-13
 
 A carousel is dragged and thrown like a Material 3 carousel: it follows the hand, a release at speed goes to a slide ahead, a slow one settles on the nearest, and the wheel lands on a slide without being pulled back. The Material 3 layouts are an opt-in feature.

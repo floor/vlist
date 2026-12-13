@@ -25,7 +25,7 @@ The virtual list library for every framework. Ultra efficient, batteries-include
 | **A11y** | WAI-ARIA + 2D keyboard, one plugin | None (DIY) | Partial | Minimal | None |
 | **Grid + Masonry + Table** | All | Grid only | Grid + Table | Grid only | None |
 | **Vue** | `vlist/vue`, 0.4 KB | Yes | — | Yes | 11.8 KB |
-| **Svelte** | `vlist/svelte`, 0.3 KB | Yes | — | Yes | — |
+| **Svelte** | `vlist/svelte`, 0.2 KB | Yes | — | Yes | — |
 | **Solid** | `vlist/solid`, 0.3 KB | Yes | — | Yes | — |
 | **Vanilla JS** | Native | Yes | — | — | — |
 | **Constant memory** | ~0.1 MB at 1M | No | No | No | No |
@@ -37,7 +37,8 @@ Vue, Svelte, Solid and React each have an entry in the `vlist` package itself. L
 | Framework | Import | Entry size |
 |-----------|--------|------------|
 | Vue 3 | `vlist/vue` | 0.4 KB gzip |
-| Svelte 4 and 5 | `vlist/svelte` | 0.3 KB gzip |
+| Svelte 5 (5.32+) | `vlist/svelte/attach` | 0.3 KB gzip |
+| Svelte 4 and 5 | `vlist/svelte` | 0.2 KB gzip |
 | SolidJS | `vlist/solid` | 0.3 KB gzip |
 | Vanilla JS | `vlist` | — |
 | React 17+ | `vlist/react` | 0.4 KB gzip |
@@ -67,6 +68,26 @@ const { containerRef, instance } = useVList(
 If you pass a `ref` as the config, the list updates when its `items` change. `useVListEvent(instance, "item:click", handler)` subscribes to an event for the component's lifetime.
 
 **Svelte**
+
+For Svelte 5 (5.32+), use the `vlistAttachment` attachment from `vlist/svelte/attach`. Pass a getter so reactive `config.items` updates call `setItems` in place without rebuilding the list:
+
+```svelte
+<script>
+  import { vlistAttachment } from "vlist/svelte/attach";
+  import { grid } from "vlist";
+</script>
+
+<div
+  style="height: 600px"
+  {@attach vlistAttachment(() => ({
+    config: { items, item: { height: 200, template: renderPhoto } },
+    plugins: [grid({ columns: 4, gap: 16 })],
+    onInstance: (list) => (instance = list),
+  }))}
+/>
+```
+
+For Svelte 4 (or Svelte 5 apps using actions), `vlist/svelte` exports the `use:vlist` action with the same options:
 
 ```svelte
 <script>
@@ -291,6 +312,7 @@ The touch-only `.vlist-item--touch-sort` class suppresses selection and callouts
 | `vlist/synthetic` + `sortable()` | 45.8 KB | 16.7 KB |
 | `vlist/vue` `useVList` | 27.6 KB | 10.6 KB |
 | `vlist/svelte` `vlist` | 27.4 KB | 10.5 KB |
+| `vlist/svelte/attach` `vlistAttachment` | 27.5 KB | 10.6 KB |
 | `vlist/solid` `createVList` | 27.5 KB | 10.6 KB |
 | `vlist/react` `useVList` | 27.7 KB | 10.6 KB |
 | `vlist/react` + `grid()` | 35.7 KB | 13.4 KB |
