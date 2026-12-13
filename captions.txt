@@ -21,3 +21,5 @@ data-table/old-auto-scroll0.png  vlist 3.9.0, Auto, custom bar on, Rows + Cols, 
 data-table/old-auto-mid.png  vlist 3.9.0, Auto, custom bar on, Rows + Cols, groups, mid-list.
 data-table/old-synthetic-scroll0.png  vlist 3.9.0, Synthetic, custom bar on, Rows + Cols, groups, scroll 0.
 data-table/old-synthetic-mid.png  vlist 3.9.0, Synthetic, custom bar on, Rows + Cols, groups, mid-list.
+header-border-before.png  Border-box host, pinned column, header bottom edge before the row group was border-box. The pin covers the border (12 red pixels).
+header-border-after.png  Same crop after the row group is border-box and the header strip is max-height 100%. The border is a solid line (171 red pixels).
