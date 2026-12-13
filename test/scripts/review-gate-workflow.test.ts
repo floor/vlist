@@ -1,7 +1,8 @@
-// The gate is two files: the rule in scripts/review-gate.ts and the workflow
-// that feeds it and publishes the check. The rule is tested case by case in
-// review-gate.test.ts; this file holds the workflow to the shape that makes the
-// check land where the merge train reads it.
+// The gate is three files: the rule in scripts/review-gate.ts (tested case by
+// case in review-gate.test.ts), the recorder that runs on a pull request's own
+// events with an empty token, and the writer that runs from the default branch
+// on that record and publishes the check. These are the shapes that keep the
+// check on the pull request's head and keep a fork from reaching the write.
 import { describe, it, expect } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -16,82 +17,129 @@ interface Step {
 }
 interface Job {
   name?: string;
+  if?: string;
   "runs-on"?: string;
   "timeout-minutes"?: number;
+  permissions?: Record<string, string>;
   steps: Step[];
 }
-interface Workflow {
+interface Recorder {
+  name: string;
   on: { pull_request: { types: string[] }; pull_request_review: { types: string[] } };
   permissions: Record<string, string>;
-  concurrency: { group: string; "cancel-in-progress": boolean };
-  jobs: { rule: Job };
+  jobs: { record: Job };
+}
+interface Writer {
+  name: string;
+  on: { workflow_run: { workflows: string[]; types: string[] } };
+  permissions: Record<string, string>;
+  jobs: { gate: Job };
 }
 
-const path = resolve(import.meta.dir, "../../.github/workflows/review-gate.yml");
-const raw = readFileSync(path, "utf8");
-const workflow = Bun.YAML.parse(raw) as Workflow;
-const job = workflow.jobs.rule;
-const stepNamed = (name: string): Step => {
+const read = (file: string): { raw: string; text: Record<string, unknown> } => {
+  const path = resolve(import.meta.dir, `../../.github/workflows/${file}`);
+  const raw = readFileSync(path, "utf8");
+  return { raw, text: Bun.YAML.parse(raw) as Record<string, unknown> };
+};
+
+const recorderFile = read("review-gate-record.yml");
+const writerFile = read("review-gate.yml");
+const recorder = recorderFile.text as unknown as Recorder;
+const writer = writerFile.text as unknown as Writer;
+
+const stepNamed = (job: Job, name: string): Step => {
   const step = job.steps.find((candidate) => candidate.name === name);
   if (!step) throw new Error(`missing step: ${name}`);
   return step;
 };
 
-describe("what starts the gate", () => {
-  it("runs on the pull request events that can change the verdict", () => {
-    expect(workflow.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
-    expect(workflow.on.pull_request_review.types).toEqual(["submitted", "edited", "dismissed"]);
+describe("the recorder: a pull request's own events, an empty token", () => {
+  it("runs on the events that can change the verdict", () => {
+    expect(recorder.on.pull_request.types).toEqual(["opened", "synchronize", "reopened", "ready_for_review"]);
+    expect(recorder.on.pull_request_review.types).toEqual(["submitted", "edited", "dismissed"]);
   });
 
-  it("never runs on pull_request_target", () => {
-    expect(raw.includes("pull_request_target")).toBe(false);
+  it("holds no permission and never checks the pull request out", () => {
+    expect(recorder.permissions).toEqual({});
+    expect(recorder.jobs.record.steps.some((step) => step.uses?.startsWith("actions/checkout"))).toBe(false);
   });
 
-  it("queues runs for one pull request instead of cancelling them", () => {
-    expect(workflow.concurrency["cancel-in-progress"]).toBe(false);
-    expect(workflow.concurrency.group).toContain("github.event.pull_request.number");
+  it("records the number, the event and the head, and uploads it", () => {
+    const run = stepNamed(recorder.jobs.record, "Record the event").run ?? "";
+    expect(run).toContain("review-gate-event.json");
+    expect(run).toContain("headSha");
+    expect(stepNamed(recorder.jobs.record, "Upload the record").with?.name).toEqual("review-gate-event");
   });
 
-  it("asks for the reads it makes and the one write that publishes the check", () => {
-    expect(workflow.permissions).toEqual({ contents: "read", "pull-requests": "read", checks: "write" });
+  it("does not use pull_request_target", () => {
+    expect(recorderFile.raw.includes("pull_request_target")).toBe(false);
+    expect(writerFile.raw.includes("pull_request_target")).toBe(false);
   });
 });
 
-describe("what the job does", () => {
-  it("is named apart from the check it publishes", () => {
-    expect(job.name).toEqual("Review gate (rule)");
-    expect(job.steps.some((step) => step.run?.includes('name="Review gate"'))).toBe(true);
+describe("the writer: the default branch, on the record", () => {
+  it("runs on the recorder's completion", () => {
+    expect(writer.on.workflow_run.workflows).toEqual(["Review gate record"]);
+    expect(writer.on.workflow_run.types).toEqual(["completed"]);
   });
 
-  it("takes the rule from the base branch, without credentials", () => {
-    const checkout = job.steps.find((step) => step.uses === "actions/checkout@v6");
-    expect(checkout?.with?.ref).toEqual("${{ github.event.pull_request.base.sha }}");
+  it("runs only for a successful pull request or review record", () => {
+    const condition = writer.jobs.gate.if ?? "";
+    expect(condition).toContain("github.event.workflow_run.conclusion == 'success'");
+    expect(condition).toContain("github.event.workflow_run.event == 'pull_request_review'");
+  });
+
+  it("holds no permission at the top and only what the publish needs in the job", () => {
+    expect(writer.permissions).toEqual({});
+    expect(writer.jobs.gate.permissions).toEqual({
+      actions: "read",
+      contents: "read",
+      "pull-requests": "read",
+      checks: "write",
+    });
+  });
+
+  it("runs the rule from the default branch, never from the pull request", () => {
+    const checkout = writer.jobs.gate.steps.find((step) => step.uses === "actions/checkout@v6");
     expect(String(checkout?.with?.["persist-credentials"])).toEqual("false");
+    expect(checkout?.with?.ref).toBeUndefined();
+    expect(stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check").run).toContain(
+      "bun run scripts/review-gate.ts",
+    );
   });
 
-  it("reads the head's own copy only for the pull request that first adds it", () => {
-    const bootstrap = stepNamed("Take the rule from the head while this workflow is new");
-    expect(bootstrap.if).toContain("hashFiles('scripts/review-gate.ts') == ''");
-    expect(bootstrap.if).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+  it("downloads the record of the run that triggered it", () => {
+    const download = stepNamed(writer.jobs.gate, "Download the record");
+    expect(download.with?.["run-id"]).toEqual("${{ github.event.workflow_run.id }}");
+    expect(download.with?.name).toEqual("review-gate-event");
   });
 
-  it("runs the rule on the head the reviews must name", () => {
-    const evaluate = stepNamed("Evaluate the rule and publish the check");
-    expect(evaluate.run).toContain("bun run scripts/review-gate.ts");
-    expect(evaluate.env?.HEAD_SHA).toEqual("${{ github.event.pull_request.head.sha }}");
+  it("publishes only when the record, the pull request and the run name one head", () => {
+    const step = stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check");
+    const run = step.run ?? "";
+    expect(step.env?.RUN_HEAD).toEqual("${{ github.event.workflow_run.head_sha }}");
+    expect(run).toContain('pull_head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$number"');
+    expect(run).toContain('if [ "$pull_head" != "$RUN_HEAD" ] || [ "$recorded" != "$RUN_HEAD" ]');
+  });
+
+  it("fails closed: an error stops the run instead of reporting a pass", () => {
+    const run = stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check").run ?? "";
+    expect(run).toContain("set -euo pipefail");
+    expect(run.includes("::warning::")).toBe(false);
+    expect(run).toContain("the rule could not read the reviews and commits");
+    expect(run).toContain("exit 1");
   });
 
   it("publishes one check per head: it updates the run it created before", () => {
-    const run = stepNamed("Evaluate the rule and publish the check").run ?? "";
-    expect(run).toContain("commits/$HEAD_SHA/check-runs?check_name=Review%20gate");
-    expect(run).toContain("-X PATCH \"repos/$GITHUB_REPOSITORY/check-runs/$existing\"");
+    const run = stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check").run ?? "";
+    expect(run).toContain("commits/$RUN_HEAD/check-runs?check_name=Review%20gate");
+    expect(run).toContain('-X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$existing"');
     expect(run).toContain('-X POST "repos/$GITHUB_REPOSITORY/check-runs"');
-    expect(run).toContain('head_sha:$sha');
+    expect(run).toContain("head_sha:$sha");
   });
 
-  it("reports a verdict it cannot publish in the run's summary, not as a red check", () => {
-    const run = stepNamed("Evaluate the rule and publish the check").run ?? "";
-    expect(run).toContain("GITHUB_STEP_SUMMARY");
-    expect(run).toContain("::warning::");
+  it("keeps every run: no concurrency group that would cancel a pending one", () => {
+    expect(recorderFile.text["concurrency"]).toBeUndefined();
+    expect(writerFile.text["concurrency"]).toBeUndefined();
   });
 });
