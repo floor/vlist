@@ -4,9 +4,35 @@
  * and the classic bar appears, then back to three. happy-dom has no
  * scrollbar. Build first. Run this file alone, with classic bars.
  */
-import { resolve } from "node:path";
-import { launchBrowser } from "./browser-driver.mjs";
+import { existsSync, readdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { findChrome, launchBrowser } from "./browser-driver.mjs";
 import { pinPage, settle } from "./browser-page.mjs";
+
+function findPlaywrightChrome() {
+  const root = join(homedir(), ".cache", "ms-playwright");
+  if (!existsSync(root)) return null;
+  const dirs = readdirSync(root).filter((name) => name.startsWith("chromium")).sort();
+  const tails = ["chrome-linux64/chrome", "chrome-linux/chrome"];
+  for (let i = dirs.length - 1; i >= 0; i--) {
+    for (const tail of tails) {
+      const candidate = join(root, dirs[i], tail);
+      if (existsSync(candidate)) return candidate;
+    }
+  }
+  return null;
+}
+
+function chromeBinary() {
+  try {
+    return findChrome();
+  } catch {
+    const cached = findPlaywrightChrome();
+    if (cached) return cached;
+    throw new Error("Chrome not found on PATH or in the Playwright cache");
+  }
+}
 
 const root = resolve(import.meta.dir, "../dist");
 const html = `<!doctype html><meta charset="utf-8">
@@ -150,7 +176,9 @@ async function readPhase(page, count) {
   return { count, ...sample, paint };
 }
 
-const browser = await launchBrowser({ scrollbars: "classic" });
+const chrome = chromeBinary();
+console.log("CHROME", chrome);
+const browser = await launchBrowser({ scrollbars: "classic", chrome });
 let exitCode = 0;
 try {
   console.log(await browser.version());
