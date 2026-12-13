@@ -17,7 +17,7 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ### Documentation
 
-- The published size is about 11 KB gzipped on first load when the bundler splits the scroll driver, plus a 6.2 KB driver loaded later, or about 17 KB when the bundler inlines it. The size table's base row remains the budget build with that driver external.
+- README: the size line gives the first-load download with a code-splitting bundler (about 11 KB gzipped, plus a 6.2 KB scroll driver loaded later, or about 17 KB when the bundler inlines the driver), and the size table says what its base row measures.
 
 ## [3.9.1] - 2026-12-11
 
