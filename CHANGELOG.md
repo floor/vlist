@@ -11,6 +11,8 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-13
+
 A carousel is dragged and thrown like a Material 3 carousel: it follows the hand, a release at speed goes to a slide ahead, a slow one settles on the nearest, and the wheel lands on a slide without being pulled back. The Material 3 layouts are an opt-in feature.
 
 Who is affected: every list using `carousel()`. It takes its input on its own engine under every `scroll.mode`, a `"full"` slide keeps its size on its way out, a click on a slide brings it forward, and `next()`, `prev()` and the arrow keys ride a spring unless a duration or an easing is set. `carousel()` grows from 16.0 KB to 19.2 KB gzipped. Lists using `search()` with a hidden bar get the fix below.
@@ -2487,7 +2489,8 @@ See [docs/migration.md](docs/migration.md) for the full v1 → v2 migration guid
 
 - **selection**: Implement ARIA multi-select keyboard model with configurable shiftArrowToggle
 
-[Unreleased]: https://github.com/floor/vlist/compare/v3.9.1...HEAD
+[Unreleased]: https://github.com/floor/vlist/compare/v3.10.0...HEAD
+[3.10.0]: https://github.com/floor/vlist/compare/v3.9.1...v3.10.0
 [3.9.1]: https://github.com/floor/vlist/compare/v3.9.0...v3.9.1
 [3.9.0]: https://github.com/floor/vlist/compare/v3.8.13...v3.9.0
 [3.8.13]: https://github.com/floor/vlist/compare/v3.8.12...v3.8.13
