@@ -85,7 +85,7 @@ jobs:
           RUN_HEAD: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          record="$RUNNER_TEMP/review-gate-event.json"
+          record="$RUNNER_TEMP/record/review-gate-event.json"
           number=$(jq -r '.number' "$record")
           recorded=$(jq -r '.headSha' "$record")
           if ! [[ $number =~ ^[0-9]+$ ]] || ! [[ $recorded =~ ^[0-9a-f]{40}$ ]]; then

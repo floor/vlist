@@ -123,9 +123,18 @@ describe("the writer: the default branch, on the record", () => {
     expect(download.with?.path).toEqual("${{ runner.temp }}/record");
   });
 
-  it("reads the record from the runner's temporary directory, never from the workspace", () => {
+  it("reads the file the recorder wrote, under the directory it downloaded to", () => {
+    // Derived, not spelled out twice: the recorder names the file it writes,
+    // the writer names the directory it downloads to, and the read has to be
+    // the two together. ${{ runner.temp }} and $RUNNER_TEMP are one directory.
+    const recorded = /writeFile\('([^']+)'/.exec(stepNamed(recorder.jobs.record, "Record the event").run ?? "");
+    const fileName = recorded?.[1] ?? "";
+    expect(fileName).toEqual("review-gate-event.json");
+    const downloadedTo = (stepNamed(writer.jobs.gate, "Download the record").with?.path ?? "")
+      .replace("${{ runner.temp }}", "$RUNNER_TEMP");
+    expect(downloadedTo).toEqual("$RUNNER_TEMP/record");
     const run = stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check").run ?? "";
-    expect(run).toContain('record="$RUNNER_TEMP/review-gate-event.json"');
+    expect(run).toContain(`record="${downloadedTo}/${fileName}"`);
     expect(run.includes('record=record/')).toBe(false);
   });
 
