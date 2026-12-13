@@ -18,7 +18,7 @@ Who is affected: every list using `carousel()`. It takes its input on its own en
 ### Added
 
 - `carousel()` follows a mouse, a finger or a pen along its axis. A release at 400 px/s or more is a throw to a slide ahead: one slide where a single slide shows, as many as the speed carries where several do. A slower release settles on the nearest slide on a spring without bounce. A press on a moving carousel stops it, and the click that ends a drag or a catch does not reach the slide. A finger that goes across the axis pans the page.
-- A click on a slide other than the current one brings it forward, where the carousel lands on slides (`snap`).
+- A click on a slide other than the current one brings it forward, where the carousel lands on slides (`snap`). Clicks in a row go on to the last slide clicked, at the speed the carousel has; a press held on its way there, or a drag, still takes it.
 - `carousel({ features: [carouselKeylines()] })` lays `"multi"`, `"hero"` and `"hero-center"` out on Material 3 keylines: large, medium and small slides fitted to the container, each changing size as it moves, a small slide 40 to 56 px wide unless `peek` sets it. Under `"uncontained"` the slides keep the size the list gives them. With `prefers-reduced-motion` every slide is one size and nothing animates. Without the feature these names keep their slot presets.
 - `carousel({ wheel: true })` lets a vertical mouse wheel turn a horizontal carousel. It is off by default: that wheel scrolls the page past the carousel.
 - The root has the class `vlist--draggable`, and `vlist--dragging` during a drag; `vlist/styles/carousel` shows a grab cursor for them.

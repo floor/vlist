@@ -315,6 +315,124 @@ describe("carousel: a click on a slide brings it forward", () => {
     expect(f.index()).toBe(0);
   }, {}, { pitch: 398 }));
 
+  /** A click as a hand makes it: a press, a release 40 ms later, and the click. */
+  const tap = (f: Rig, el: HTMLElement): MouseEvent => {
+    f.pointer("pointerdown", 300, 0, {}, el);
+    f.wait(40);
+    f.pointer("pointerup", 300, 0);
+    return f.click(el);
+  };
+
+  for (const variant of ["hero", "multi"]) {
+    test.serial(`${variant}: clicks in a row, each on a slide further on, end on the last one clicked`, () => withKeylines(variant, (f) => {
+      tap(f, slideOf(f, 1));
+      for (const id of [2, 3]) {
+        // 120 ms on: the strip is on its way.
+        f.step(7);
+        f.wait(120);
+        expect(f.moving()).toBe(true);
+        const before = f.travelled();
+        const click = tap(f, slideOf(f, id));
+        // The click is the slide's, and the press did not stop the strip or send it back.
+        expect(click.defaultPrevented).toBe(false);
+        expect(f.moving()).toBe(true);
+        f.step();
+        expect(f.travelled()).toBeGreaterThan(before);
+      }
+      f.rest();
+      expect(f.index()).toBe(3);
+      expect(f.changes).toEqual([1, 2, 3]);
+      expect(f.shown()[0]!.id).toBe(3);
+    }, {}, { pitch: variant === "hero" ? 398 : 248 }));
+  }
+
+  test.serial("a press held on a strip on its way to a clicked slide stops it", async () => {
+    const f = makeCarousel({ variant: "hero", gap: 8, features: [carouselKeylines()] }, { container: 438, size: 240, pitch: 398 });
+    try {
+      tap(f, slideOf(f, 1));
+      f.step(5);
+      f.pointer("pointerdown", 300, 0, {}, slideOf(f, 1));
+      // Held, on a real timer (180 ms): not a click any more.
+      await Bun.sleep(240);
+      const at = f.travelled();
+      expect(at).toBeGreaterThan(0);
+      expect(at).toBeLessThan(398);
+      f.step(3);
+      expect(f.travelled()).toBe(at);
+      // Let go, it settles on the nearest slide, and its click chooses nothing.
+      f.wait(300);
+      f.pointer("pointerup", 300, 0);
+      expect(f.click(slideOf(f, 1)).defaultPrevented).toBe(true);
+      f.rest();
+      expect(f.travelled() % 398).toBe(0);
+    } finally {
+      f.destroy();
+    }
+  });
+
+  test.serial("a drag that starts on a strip on its way to a clicked slide takes it from where it is", () => withKeylines("hero", (f) => {
+    tap(f, slideOf(f, 1));
+    f.step(5);
+    const at = f.travelled();
+    f.pointer("pointerdown", 300, 0, {}, slideOf(f, 1));
+    f.wait(16);
+    // Under the slop: still a click in the making, and the strip goes on.
+    f.pointer("pointermove", 297, 0);
+    f.step();
+    const on = f.travelled();
+    expect(on).toBeGreaterThan(at);
+    f.wait(16);
+    f.pointer("pointermove", 280, 0);
+    f.wait(16);
+    f.pointer("pointermove", 260, 0);
+    // The hand has it: it follows the hand, and no frame moves it.
+    const held = f.travelled();
+    f.step(3);
+    expect(f.travelled()).toBe(held);
+    expect(f.root().classList.contains("vlist--dragging")).toBe(true);
+    f.wait(300);
+    f.pointer("pointerup", 260, 0);
+    expect(f.click(slideOf(f, 1)).defaultPrevented).toBe(true);
+  }, {}, { pitch: 398 }));
+
+  test.serial("a press on its way to a clicked slide that the page takes away leaves the strip going", () => withKeylines("hero", (f) => {
+    tap(f, slideOf(f, 1));
+    f.step(5);
+    f.pointer("pointerdown", 300, 0, { pointerType: "touch" }, slideOf(f, 1));
+    f.wait(16);
+    f.pointer("pointercancel", 300, 0, { pointerType: "touch" });
+    expect(f.moving()).toBe(true);
+    f.rest();
+    expect(f.index()).toBe(1);
+    expect(f.travelled()).toBe(398);
+  }, {}, { pitch: 398 }));
+
+  test.serial("after a click, a wheel's landing is still caught at once by a press", () => withKeylines("multi", (f) => {
+    tap(f, slideOf(f, 1));
+    f.rest();
+    f.wheel({ deltaX: 60 });
+    f.step(3);
+    expect(f.moving()).toBe(true);
+    f.pointer("pointerdown", 300, 0);
+    expect(f.moving()).toBe(false);
+    const at = f.travelled();
+    f.step(3);
+    expect(f.travelled()).toBe(at);
+  }, {}, { pitch: 248 }));
+
+  test.serial("after a click, a throw is still caught at once by a press", () => withKeylines("multi", (f) => {
+    tap(f, slideOf(f, 1));
+    f.rest();
+    f.drag(120, { steps: 3 });
+    f.step(2);
+    expect(f.moving()).toBe(true);
+    f.pointer("pointerdown", 300, 0);
+    expect(f.moving()).toBe(false);
+    const at = f.travelled();
+    f.step(3);
+    expect(f.travelled()).toBe(at);
+  }, {}, { pitch: 248 }));
+
   test.serial("a strip with nothing to land on stays where it is", () => {
     const f = makeCarousel({ variant: "free", snap: false });
     try {

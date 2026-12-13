@@ -366,6 +366,15 @@ export function carousel<T extends VListItem = VListItem>(
     else storedCtx?.scroll.smoothTo(target, duration, snapEasing);
   }
 
+  /**
+   * Before a move to another slide. The carousel's own engine takes the new
+   * place on its way, at the speed it has: stopping it first would start every
+   * click or call in a row from rest.
+   */
+  function halt(): void {
+    if (!engine) storedCtx?.scroll.cancel();
+  }
+
   /** The last stop at or before a position; a stop missed by a hair is that stop. */
   function virtualIndexBefore(pos: number): number {
     const { vi, frac } = decomposeScroll(pos);
@@ -848,7 +857,7 @@ export function carousel<T extends VListItem = VListItem>(
         const smooth = options?.behavior !== "auto";
         const dur = options?.duration ?? snapDuration;
 
-        storedCtx!.scroll.cancel();
+        halt();
         const baseVi = getBaseVi();
         const targetVi = baseVi + s;
         intendedVi = targetVi;
@@ -873,7 +882,7 @@ export function carousel<T extends VListItem = VListItem>(
         const smooth = options?.behavior !== "auto";
         const dur = options?.duration ?? snapDuration;
 
-        storedCtx!.scroll.cancel();
+        halt();
         const baseVi = getBaseVi();
         const targetVi = baseVi - s;
         intendedVi = targetVi;
@@ -907,7 +916,7 @@ export function carousel<T extends VListItem = VListItem>(
           return;
         }
 
-        storedCtx!.scroll.cancel();
+        halt();
 
         if (direction === "forward" || direction === "backward") {
           const delta = shortestPath(currentIndex, target,
@@ -1012,7 +1021,7 @@ export function carousel<T extends VListItem = VListItem>(
           const el = storedCtx.dom.renderedElement(vi);
           if (!el || !el.contains(target)) continue;
           if (vi === getBaseVi()) return;
-          storedCtx.scroll.cancel();
+          halt();
           const prevIndex = currentIndex;
           intendedVi = vi;
           currentIndex = logicalIndexOf(vi);

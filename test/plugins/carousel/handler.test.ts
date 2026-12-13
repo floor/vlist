@@ -509,7 +509,11 @@ describe("carousel handler: next(), prev() and the keys", () => {
   test.serial("pressed again on its way, the spring goes on to the slide after: no stop between", () => withCarousel(FULL, {}, (f) => {
     f.list.next();
     f.step(6);
+    const before = f.travelled();
     f.list.next();
+    // At the speed it had: the frame after the call moves it on.
+    f.step();
+    expect(f.travelled()).toBeGreaterThan(before + 10);
     f.list.next();
     f.rest();
     expect(f.travelled()).toBe(1200);

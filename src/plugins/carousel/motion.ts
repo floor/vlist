@@ -59,7 +59,7 @@ export interface Motion {
 }
 
 /** Travel (px) before a press is a drag. */
-const SLOP = 6;
+export const SLOP = 6;
 /** A press that moves this much more across the axis is not for it, when it is locked. */
 const LOCK = 1.2;
 const MAX_VELOCITY = 8000;

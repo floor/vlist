@@ -19,7 +19,7 @@
 import type { LogicalScrollConfig, LogicalScrollHandler } from "../../core/logical";
 import { applyWrapFold, wrapLaps } from "../../core/fold";
 import { SCROLL_IDLE_TIMEOUT, SCROLL_EASING } from "../../constants";
-import { createMotion } from "./motion";
+import { createMotion, SLOP } from "./motion";
 import { FLING_SPEED, flingDistance, release } from "./release";
 
 /** Where the strip stops, as positions. A carousel wraps: there is always a next one. */
@@ -68,6 +68,8 @@ const WHEEL_START = 3;
 const WHEEL_CARRY = 250;
 /** The spring of a wheel on a strip that lands, as in native scrolling (rad/s). */
 const WHEEL_RATE = 12;
+/** A press on a strip on its way to a clicked slide is a click for this long (ms): held longer, it has the strip. */
+const TAP_HOLD = 180;
 /** A walk along the stops never goes further than this many. */
 const MAX_STEPS = 1024;
 
@@ -100,6 +102,11 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
   let dragging = false;
   /** The press is not a click. */
   let swallow = false;
+  /** The last thing that sent the strip somewhere was a click on a slide. */
+  let chosen = false;
+  /** A press on a strip on its way there, while it may still be the next click. */
+  let tapped: PointerEvent | null = null;
+  let tapTimer: ReturnType<typeof setTimeout> | null = null;
 
   let wheelTimer: ReturnType<typeof setTimeout> | null = null;
   /** A turn of the wheel on a strip that lands: when, which way, from where, how far, to which stop. */
@@ -180,6 +187,7 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
 
   /** Lets the strip go at a speed (px/s). */
   function letGo(speed: number): void {
+    chosen = false;
     const position = motion.position();
     if (!owner.snap) {
       if (speed) throwTo(null, speed);
@@ -202,6 +210,9 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
     if (held === null) return;
     const id = held;
     held = null;
+    tapped = null;
+    if (tapTimer !== null) clearTimeout(tapTimer);
+    tapTimer = null;
     win.removeEventListener("pointermove", onPointerMove, true);
     win.removeEventListener("pointerup", onPointerUp, true);
     win.removeEventListener("pointercancel", onPointerCancel, true);
@@ -217,9 +228,21 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
     if (viewport.hasPointerCapture?.(id)) viewport.releasePointerCapture(id);
   }
 
+  /** The press that may have been a click is not one: held, or moved, it has the strip. */
+  function grab(): void {
+    const e = tapped;
+    if (!e) return;
+    tapped = null;
+    swallow = true;
+    owner.onHold();
+    motion.press(e.pointerId, along(e), across(e), e.timeStamp, e.pointerType !== "mouse");
+  }
+
   /** Lets go without a release. */
   function drop(): void {
     if (held === null) return;
+    // What may have been a click took nothing: the strip goes on.
+    if (tapped) return endPress();
     motion.lift(0);
     swallow = false;
     endPress();
@@ -229,6 +252,8 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
   /** Lets go at the hand's speed. */
   function lift(time: number): void {
     if (held === null) return;
+    // A click: the strip goes on, and the click says where to.
+    if (tapped) return endPress();
     const speed = motion.lift(time) ?? 0;
     endPress();
     letGo(speed);
@@ -237,6 +262,11 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
   /** The strip goes where the hand is, once the press is a drag. */
   function follow(e: PointerEvent): void {
     if (held === null) return;
+    if (tapped) {
+      // Under the slop it may still be a click.
+      if (Math.abs(along(e) - along(tapped)) < SLOP && Math.abs(across(e) - across(tapped)) < SLOP) return;
+      grab();
+    }
     if (!motion.move(held, along(e), across(e), e.timeStamp)) {
       // It went across: the page's gesture.
       if (!motion.pressed()) drop();
@@ -275,14 +305,23 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
     endPress();
     endWheel();
     if (!(e.target instanceof Element) || !takes(e.target)) return;
+    // On a strip on its way to a clicked slide, a press may be the next click:
+    // clicks in a row go on to the last one, and the strip does not stop
+    // between them. It is a catch once it is held, or a drag once it moves.
+    const again = chosen && motion.moving();
     // A press that stops a movement is not a choice of what is under it.
-    swallow = motion.moving();
+    swallow = !again && motion.moving();
     turnTime = -Infinity;
-    owner.onHold();
     held = e.pointerId;
-    // A finger or a pen across the axis pans the page. A mouse does not: its
-    // flicks are the strip's at any angle.
-    motion.press(held, along(e), across(e), e.timeStamp, e.pointerType !== "mouse");
+    if (again) {
+      tapped = e;
+      tapTimer = setTimeout(grab, TAP_HOLD);
+    } else {
+      owner.onHold();
+      // A finger or a pen across the axis pans the page. A mouse does not: its
+      // flicks are the strip's at any angle.
+      motion.press(held, along(e), across(e), e.timeStamp, e.pointerType !== "mouse");
+    }
     if (idle !== null) { clearTimeout(idle); idle = null; }
     // On the window, for a press is released anywhere, and only while there is one.
     win.addEventListener("pointermove", onPointerMove, true);
@@ -316,6 +355,8 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
     if (doc.visibilityState === "hidden") leave(e);
   }
   function onClick(e: MouseEvent): void {
+    // A click that is let through chooses what is under it.
+    chosen = !swallow;
     if (!swallow) return;
     swallow = false;
     e.preventDefault();
@@ -396,6 +437,7 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
       delta = cross;
     }
     if (!delta) return;
+    chosen = false;
     if (owner.snap) {
       turnWheel(e, delta);
       return;
