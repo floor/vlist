@@ -156,7 +156,10 @@ const settlePage = (page, selector = null) => page.evaluate(async sel => {
   const element = sel ? document.querySelector(sel) : null;
   if (!element) return;
   for (;;) {
-    const running = element.getAnimations({ subtree: true }).filter(a => a.playState !== "finished");
+    // A scroll-timeline animation stays running for the life of the scroller.
+    // It is not a transition, and its finished promise never settles.
+    const running = element.getAnimations({ subtree: true }).filter(a =>
+      a.playState !== "finished" && a.timeline === document.timeline);
     if (!running.length) break;
     await Promise.allSettled(running.map(a => a.finished));
   }
