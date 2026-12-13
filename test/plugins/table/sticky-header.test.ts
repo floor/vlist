@@ -101,8 +101,9 @@ describe("header above the viewport", () => {
     viewport.scrollLeft = 150;
     viewport.dispatchEvent(new Event("scroll"));
 
-    const follow = scroll.style.transform;
-    expect(follow === "" || follow === "translateX(-150px)").toBe(true);
+    const follow = list.element.style.getPropertyValue("--vlist-table-x");
+    expect(follow === "" || follow === "150px").toBe(true);
+    expect(scroll.style.transform).toBe("");
     list.destroy();
   });
 

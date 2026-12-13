@@ -154,7 +154,10 @@
     color: var(--vlist-text-muted, #6b7280);
 }
 
-/* Scroll container inside the header (synced with viewport) */
+/* Scroll container inside the header. Where the timeline below is missing,
+   --vlist-table-x (the viewport's scrollLeft, written by the table's scroll
+   sync) moves the strip. The animation overrides this transform where the
+   engine has the timeline. */
 .vlist-table-header-scroll {
     position: relative;
     display: flex;
@@ -162,6 +165,7 @@
     height: 100%;
     min-width: 100%;
     flex-shrink: 0;
+    transform: translateX(calc(-1 * var(--vlist-table-x, 0px)));
 }
 
 /* Body cells use physical left offsets even on RTL pages. Keep the header's
@@ -497,15 +501,26 @@
     background-color: var(--vlist-bg, #ffffff);
 }
 
-/* Header cells are outside the viewport, so sticky cannot hold them. Where
-   the scroll timeline above is unsupported, these variables (written on
-   scroll, header cells only) counter-move the pins. Body cells stay sticky. */
+/* Header cells are outside the viewport, so sticky cannot hold them. The
+   scroll timeline above overrides these transforms where the engine has it.
+   Elsewhere they counter-move from the same --vlist-table-x the strip uses,
+   and from --vlist-table-max-x. LTR: left is scrollLeft, right is
+   scrollLeft − max. RTL scrollLeft runs 0 → −max, so left is max + scrollLeft
+   and right is scrollLeft. Body cells stay sticky. */
 .vlist-table-header-cell--pin-left {
-    transform: translateX(var(--vlist-table-pin-left, 0px));
+    transform: translateX(var(--vlist-table-x, 0px));
 }
 
 .vlist-table-header-cell--pin-right {
-    transform: translateX(var(--vlist-table-pin-right, 0px));
+    transform: translateX(calc(var(--vlist-table-x, 0px) - var(--vlist-table-max-x, 0px)));
+}
+
+.vlist-table-header-cell--pin-left:dir(rtl) {
+    transform: translateX(calc(var(--vlist-table-max-x, 0px) + var(--vlist-table-x, 0px)));
+}
+
+.vlist-table-header-cell--pin-right:dir(rtl) {
+    transform: translateX(var(--vlist-table-x, 0px));
 }
 
 .vlist-table-header-cell--pin-left:hover,

@@ -15,7 +15,7 @@ import type { VListItem } from "../../types";
 import type { VListPlugin } from "../../core/types";
 import type { TableColumn, TableLayout, ColumnPinEvent, ColumnResizeEvent } from "./types";
 import type { TableFeature } from "./feature";
-import { syncTableScrollRange, tableScrollTimeline } from "./timeline";
+import { syncTableScrollRange } from "./timeline";
 
 // =============================================================================
 // Types
@@ -209,12 +209,9 @@ export function columnPin<T extends VListItem = VListItem>(
         dom.root.classList.toggle(rootPinnedClass, intoViewport);
         // Pinning toggles overflow-x, which changes the live scroll range.
         syncTableScrollRange(dom.root, dom.viewport);
-        if (paging && !intoViewport) {
-          // The fallback translate is inline. An inactive timeline computes
-          // none on its own; this clears a translate the fallback wrote.
-          const strip = dom.root.querySelector<HTMLElement>(`.${classPrefix}-table-header-scroll`);
-          if (strip) strip.style.transform = "";
-        }
+        // The fallback offset lives on the root. An inactive timeline computes
+        // none on its own; this clears an offset the fallback wrote.
+        if (paging && !intoViewport) dom.root.style.removeProperty("--vlist-table-x");
         if (!paging) return;
         if (intoViewport) dom.viewport.scrollLeft = Math.min(room(), Math.max(0, from));
         if (from) scrollTo(intoViewport ? 0 : from, scrollY);
@@ -258,25 +255,19 @@ export function columnPin<T extends VListItem = VListItem>(
 
         // Body cells stick at the column's own offset inside the viewport.
         // Header cells are siblings of that viewport, so sticky cannot hold
-        // them: the scroll timeline counter-moves them, and the fallback
-        // writes --vlist-table-pin-left / --vlist-table-pin-right.
+        // them. The scroll timeline counter-moves them, and where that
+        // timeline is missing the stylesheet reads --vlist-table-x.
         const col = layout.columns[colIndex];
-        if (isHeader) {
-          if (wasPinned && !isLeft && !isRight) {
-            cell.style.position = "";
-            cell.style.left = "";
-            cell.style.right = "";
-          }
-        } else if (isLeft) {
+        if (!isHeader && isLeft) {
           cell.style.position = "sticky";
           cell.style.left = `${col ? col.offset : 0}px`;
           cell.style.right = "";
-        } else if (isRight) {
+        } else if (!isHeader && isRight) {
           const right = col ? Math.max(0, layout.totalWidth - (col.offset + col.width)) : 0;
           cell.style.position = "sticky";
           cell.style.right = `${right}px`;
           cell.style.left = "";
-        } else if (wasPinned) {
+        } else if (!isHeader && wasPinned) {
           cell.style.position = "";
           cell.style.left = "";
           cell.style.right = "";
@@ -334,44 +325,11 @@ export function columnPin<T extends VListItem = VListItem>(
         }
       };
 
-      // Header pin offsets for engines without the scroll timeline. LTR runs
-      // left 0 → +max and right -max → 0. RTL scrollLeft runs 0 → -max, and
-      // those keyframes are the reverse, so left is max + scrollLeft and
-      // right is scrollLeft. Body cells are not touched.
-      const timelineSupported = tableScrollTimeline();
-      let lastPinLeft = NaN;
-      let lastPinRight = NaN;
-      const syncHeaderPinOffsets = (): void => {
-        if (timelineSupported) return;
-        if (leftOrder.length === 0 && rightOrder.length === 0) {
-          if (!Number.isNaN(lastPinLeft)) {
-            dom.root.style.removeProperty("--vlist-table-pin-left");
-            dom.root.style.removeProperty("--vlist-table-pin-right");
-            lastPinLeft = NaN;
-            lastPinRight = NaN;
-          }
-          return;
-        }
-        const left = dom.viewport.scrollLeft;
-        const max = Math.max(0, dom.viewport.scrollWidth - dom.viewport.clientWidth);
-        const pinLeft = crossRTL ? max + left : left;
-        const pinRight = crossRTL ? left : left - max;
-        if (pinLeft !== lastPinLeft) {
-          lastPinLeft = pinLeft;
-          dom.root.style.setProperty("--vlist-table-pin-left", `${pinLeft}px`);
-        }
-        if (pinRight !== lastPinRight) {
-          lastPinRight = pinRight;
-          dom.root.style.setProperty("--vlist-table-pin-right", `${pinRight}px`);
-        }
-      };
-
       const syncAllPins = (): void => {
         pinVersion++;
         syncHeaderPinClasses();
         syncBodyPinClasses();
         syncPinPresence();
-        syncHeaderPinOffsets();
       };
 
       const applyPartition = (): void => {
@@ -507,7 +465,8 @@ export function columnPin<T extends VListItem = VListItem>(
 
       // ── Resize Listeners ────────────────────────────────────────
       // Column offsets move when the layout changes. A horizontal scroll
-      // updates header pin variables only on the fallback path.
+      // does not: the table's scroll sync writes --vlist-table-x, and the
+      // stylesheet counter-moves the header pins from it.
 
       const offResize = emitter.on("resize", () => syncAllPins());
       const offColResize = emitter.on(
@@ -560,7 +519,7 @@ export function columnPin<T extends VListItem = VListItem>(
           );
         }
         // Setting scrollLeft moves the scroller. Body cells are sticky.
-        // Header cells follow from the scroll listener on the fallback path.
+        // Header cells follow from the table's scroll sync on the fallback path.
         if (nextScroll >= 0 && nextScroll !== scrollLeft) {
           dom.viewport.scrollLeft = nextScroll - o;
         }
@@ -610,24 +569,15 @@ export function columnPin<T extends VListItem = VListItem>(
         }
       };
 
-      if (!timelineSupported) {
-        dom.viewport.addEventListener("scroll", syncHeaderPinOffsets, { passive: true });
-      }
-
       // ── Cleanup ─────────────────────────────────────────────────
 
       ctx.hooks.onDestroy((): void => {
         dom.root.removeEventListener("focusin", onRootFocusIn);
         dom.root.removeEventListener("keydown", onRootKeyDownCapture, true);
-        if (!timelineSupported) {
-          dom.viewport.removeEventListener("scroll", syncHeaderPinOffsets);
-        }
         dom.root.onwheel = null;
         offResize();
         offColResize();
         dom.root.classList.remove(rootPinnedClass);
-        dom.root.style.removeProperty("--vlist-table-pin-left");
-        dom.root.style.removeProperty("--vlist-table-pin-right");
         syncBodyFn = null;
         syncLayoutFn = null;
       });

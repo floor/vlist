@@ -17,6 +17,9 @@ test("the header follow stylesheet names the timeline, the gutter, and both dire
   expect(css).toContain("margin-inline-end: var(--vlist-table-gutter, 0px)");
   expect(css).toContain("@keyframes vlist-table-header-x-rtl");
   expect(css).toContain("translateX(calc(-1 * var(--vlist-table-max-x, 0px)))");
+  expect(css).toContain("translateX(calc(-1 * var(--vlist-table-x, 0px)))");
+  expect(css).toContain("translateX(calc(var(--vlist-table-x, 0px) - var(--vlist-table-max-x, 0px)))");
+  expect(css).toContain("translateX(calc(var(--vlist-table-max-x, 0px) + var(--vlist-table-x, 0px)))");
   expect(css).toContain("animation-direction: reverse");
   expect(css).not.toContain("margin-bottom: calc(-1 * var(--vlist-table-header-height");
 });

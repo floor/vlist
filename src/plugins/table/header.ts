@@ -215,9 +215,10 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   };
 
   const syncScroll = (scrollLeft: number): void => {
-    // A zero leaves no inline translate, so unpinning a page table does not
-    // keep the viewport's last offset on the strip.
-    scrollContainer.style.transform = scrollLeft === 0 ? "" : `translateX(${-scrollLeft}px)`;
+    // One variable drives the strip and the header pins (the stylesheet).
+    // Zero removes it, so unpinning a page table does not keep the last offset.
+    if (scrollLeft === 0) root.style.removeProperty("--vlist-table-x");
+    else root.style.setProperty("--vlist-table-x", `${scrollLeft}px`);
   };
 
   const onPointerDown = (e: PointerEvent): void => {

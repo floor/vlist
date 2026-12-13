@@ -502,17 +502,18 @@ describe("createTableHeader - sort", () => {
 // =============================================================================
 
 describe("createTableHeader - scroll sync", () => {
-  it("translates the strip by the opposite of scrollLeft, and clears a zero", () => {
+  it("records scrollLeft for the stylesheet, and clears a zero", () => {
     const { root, viewport } = createTestDOM();
     const header = createTableHeader<TestItem>(root, viewport, 40, "vlist", mock());
     const scrollContainer = header.element.firstChild as HTMLElement;
 
     header.syncScroll(40);
-    expect(scrollContainer.style.transform).toBe("translateX(-40px)");
-    header.syncScroll(-15);
-    expect(scrollContainer.style.transform).toBe("translateX(15px)");
-    header.syncScroll(0);
+    expect(root.style.getPropertyValue("--vlist-table-x")).toBe("40px");
     expect(scrollContainer.style.transform).toBe("");
+    header.syncScroll(-15);
+    expect(root.style.getPropertyValue("--vlist-table-x")).toBe("-15px");
+    header.syncScroll(0);
+    expect(root.style.getPropertyValue("--vlist-table-x")).toBe("");
   });
 });
 

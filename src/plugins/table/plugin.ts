@@ -671,6 +671,7 @@ export function table<T extends VListItem = VListItem>(
         installs = Math.max(0, installs - 1);
         offResize();
         if (followOnScroll) dom.viewport.removeEventListener("scroll", syncHeaderFollow);
+        dom.root.style.removeProperty("--vlist-table-x");
         dom.root.style.removeProperty("--vlist-table-max-x");
         dom.root.style.removeProperty("--vlist-table-gutter");
         localHeader?.destroy();

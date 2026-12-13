@@ -1266,10 +1266,11 @@ describe("table - Integration", () => {
     dom.viewport.dispatchEvent(new Event("scroll"));
 
     const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
-    // happy-dom has no scroll timeline, so the fallback translates the strip.
-    // A timeline engine leaves the inline transform empty and animates it.
-    const follow = scrollContainer.style.transform;
-    expect(follow === "" || follow === "translateX(-50px)").toBe(true);
+    // The stylesheet turns --vlist-table-x into the strip's translate. A
+    // timeline engine leaves the variable unset and animates the strip.
+    const follow = dom.root.style.getPropertyValue("--vlist-table-x");
+    expect(follow === "" || follow === "50px").toBe(true);
+    expect(scrollContainer.style.transform).toBe("");
     cleanup();
   });
 

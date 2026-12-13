@@ -503,8 +503,9 @@ describe("table — header sits above the viewport", () => {
     Object.defineProperty(dom.viewport, "scrollLeft", { value: 120, configurable: true, writable: true });
     dom.viewport.dispatchEvent(new Event("scroll"));
 
-    const follow = scrollContainer.style.transform;
-    expect(follow === "" || follow === "translateX(-120px)").toBe(true);
+    const follow = dom.root.style.getPropertyValue("--vlist-table-x");
+    expect(follow === "" || follow === "120px").toBe(true);
+    expect(scrollContainer.style.transform).toBe("");
 
     cleanup();
   });

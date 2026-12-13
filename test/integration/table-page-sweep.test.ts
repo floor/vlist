@@ -409,12 +409,12 @@ it.serial("page table: a pinned column stays with the header while the rest pans
   viewport.scrollLeft = 50;
   viewport.dispatchEvent(new Event("scroll"));
 
-  const pinLeft = root.style.getPropertyValue("--vlist-table-pin-left");
+  const offset = root.style.getPropertyValue("--vlist-table-x");
   const strip = root.querySelector<HTMLElement>(".vlist-table-header-scroll")!.style.transform;
-  // Fallback writes both. A timeline engine writes neither (happy-dom's
-  // CSS.supports can report the timeline, so either result is the contract).
-  expect(pinLeft === "" || pinLeft === "50px").toBe(true);
-  expect(strip === "" || strip === "translateX(-50px)").toBe(true);
+  // Fallback writes the one scroll variable. A timeline engine writes nothing
+  // (happy-dom's CSS.supports can report the timeline, so either is the contract).
+  expect(offset === "" || offset === "50px").toBe(true);
+  expect(strip).toBe("");
   expect(pinnedHeaderCell.style.position).toBe("");
 }));
 
