@@ -19,7 +19,7 @@
 import type { LogicalScrollConfig, LogicalScrollHandler } from "../../core/logical";
 import { applyWrapFold, wrapLaps } from "../../core/fold";
 import { SCROLL_IDLE_TIMEOUT, SCROLL_EASING } from "../../constants";
-import { createMotion, WHEEL_NOTCH } from "./motion";
+import { createMotion } from "./motion";
 import { FLING_SPEED, flingDistance, release } from "./release";
 
 /** Where the strip stops, as positions. A carousel wraps: there is always a next one. */
@@ -56,13 +56,15 @@ export interface CarouselEngine extends LogicalScrollHandler {
 
 /** This long (ms) without a wheel event ends its gesture. */
 const WHEEL_QUIET = 120;
-/** And this long one of notches, which have no momentum. Fingers are not silent for as long. */
-const NOTCH_QUIET = 48;
-/** A fresh turn of the wheel lands on a stop it has passed by less than this (px). */
-const WHEEL_REACH = 1;
-/** How long (s) a wheel's notch takes from where it put the strip to a stop. */
-const NOTCH_GLIDE = 0.3;
-/** The spring of a wheel across the axis, as in native scrolling (rad/s). */
+/** A gesture moves the strip once it adds up to this (px): the last stray pixel of a momentum does not. */
+const WHEEL_START = 3;
+/**
+ * How far a wheel still has to go, as a time at its speed (ms): the momentum of
+ * a swipe dies away over about this long. The landing is chosen from it while
+ * the strip still moves fast, not when the last deltas trickle past a stop.
+ */
+const WHEEL_CARRY = 250;
+/** The spring of a wheel on a strip that lands, as in native scrolling (rad/s). */
 const WHEEL_RATE = 12;
 /** A walk along the stops never goes further than this many. */
 const MAX_STEPS = 1024;
@@ -98,11 +100,13 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
   let swallow = false;
 
   let wheelTimer: ReturnType<typeof setTimeout> | null = null;
-  let wheelWay = 0;
-  let wheelGoesOn = false;
-  /** A turn of the wheel across the axis: when, which way, from where, how far, to which stop. */
+  /** A turn of the wheel on a strip that lands: when, which way, from where, how far, to which stop. */
   let turnTime = -Infinity;
   let turnWay = 0;
+  /** It has turned the other way, and has not moved the strip yet. */
+  let turnBack = false;
+  /** How fast it turns (px/ms), smoothed over its last events. */
+  let turnSpeed = 0;
   let turnStart = 0;
   let turnDelta = 0;
   let turnTarget = 0;
@@ -329,52 +333,48 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
     }
   }
 
-  /** A wheel's notches are over: it goes on to a stop, the way it turned. */
-  function clicksOn(way: number): void {
-    const position = motion.position();
-    const lone = motion.lone();
-    // One notch alone, from rest on a stop, always goes on to the next.
-    const reach = lone !== null && Math.abs(stops.nearest(lone) - lone) < WHEEL_REACH ? WHEEL_NOTCH : WHEEL_REACH;
-    let stop = stops.before(position);
-    // The last one passed, this way.
-    if (way < 0 && stop < position) stop = stops.next(stop, 1);
-    for (let i = 0; i < MAX_STEPS && way * (position - stop) >= reach; i++) stop = stops.next(stop, way);
-    const gap = stop - position;
-    owner.onTarget(stop);
-    // From where the notches put it, losing speed all the way.
-    if (gap) throwTo(stop, Math.sign(gap) * Math.max(FLING_SPEED, (3 * Math.abs(gap)) / NOTCH_GLIDE));
-    else scheduleIdle();
-  }
-
+  /** A strip with nothing to land on has come to rest all the same. */
   function wheelDue(): void {
     wheelTimer = null;
-    if (motion.pressed() || motion.moving()) return;
-    if (wheelGoesOn) clicksOn(wheelWay);
-    else letGo(0);
+    if (!motion.pressed() && !motion.moving()) scheduleIdle();
   }
 
-  /** A wheel across the axis: the deltas of a gesture add up, and go to the stop they reach. */
+  /**
+   * A wheel on a strip that lands. The strip does not follow each delta, which
+   * would leave it between two slides until the wheel is silent and then pull
+   * it back: the deltas of a gesture add up, and it goes on a spring to the
+   * stop they reach. The first stop in its way from the start, however little
+   * it turned; further ones as the sum, and what its speed still carries it,
+   * comes nearer to them than to the last.
+   */
   function turnWheel(e: WheelEvent, delta: number): void {
     e.preventDefault();
     endPress();
     endWheel();
-    const position = motion.position();
     const way = Math.sign(delta);
-    const fresh = e.timeStamp - turnTime >= WHEEL_QUIET || way !== turnWay;
-    if (way !== turnWay) motion.cancel();
-    if (fresh) {
+    const pixels = delta * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? state.containerSize : 1);
+    const elapsed = e.timeStamp - turnTime;
+    if (elapsed >= WHEEL_QUIET || way !== turnWay) {
+      turnBack = way !== turnWay;
       turnWay = way;
-      turnStart = turnTarget = position;
-      turnDelta = 0;
+      turnStart = turnTarget = motion.position();
+      turnDelta = turnSpeed = 0;
+    } else {
+      // Several events in a frame are one step of the wheel, not a burst of speed.
+      turnSpeed += (pixels / Math.max(elapsed, 8) - turnSpeed) * 0.3;
     }
     turnTime = e.timeStamp;
-    turnDelta += delta * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? state.containerSize : 1);
-    const destination = turnStart + turnDelta;
-    const reach = fresh ? WHEEL_REACH : 0;
-    let stop = stops.before(turnStart);
-    for (let i = 0; i < MAX_STEPS && (way * (stop - destination) < -reach || way * (stop - turnStart) <= 0); i++) {
-      stop = stops.next(stop, way);
+    turnDelta += pixels;
+    if (Math.abs(turnDelta) < WHEEL_START) return;
+    // Turned the other way: what it was doing is over, and it starts back from where it is.
+    if (turnBack) {
+      turnBack = false;
+      motion.cancel();
     }
+    let stop = stops.before(turnStart);
+    for (let i = 0; i < MAX_STEPS && way * (stop - turnStart) <= 0; i++) stop = stops.next(stop, way);
+    const reached = stops.nearest(turnStart + turnDelta + turnSpeed * WHEEL_CARRY);
+    if (way * (reached - stop) > 0) stop = reached;
     if (way * (stop - turnTarget) > 0) {
       turnTarget = stop;
       travelTo(stop, WHEEL_RATE);
@@ -391,29 +391,20 @@ export function createCarouselHandler(config: LogicalScrollConfig, owner: Carous
       // A vertical wheel turns a horizontal carousel. A horizontal one over a
       // vertical carousel is the page's.
       if (!isX) return;
-      if (owner.snap) {
-        turnWheel(e, cross);
-        return;
-      }
       delta = cross;
     }
     if (!delta) return;
-    e.preventDefault();
-    endWheel();
-    turnTime = -Infinity;
-    owner.onHold();
-    const travel = motion.wheel(delta, e.deltaMode, e.timeStamp);
-    if (travel !== null) {
-      // Lines and pages: a strip about to rest on a stop is on it, or a click
-      // would go to where it already goes.
-      if (owner.snap) travelTo(ahead(motion.position() + Math.sign(travel) * WHEEL_REACH, travel, Math.abs(travel)));
-      else motion.moveTo(motion.destination() + travel);
+    if (owner.snap) {
+      turnWheel(e, delta);
       return;
     }
-    wheelWay = Math.sign(delta);
-    wheelGoesOn = motion.notched() && owner.snap;
-    // With nothing to land on it has come to rest all the same.
-    wheelTimer = setTimeout(wheelDue, wheelGoesOn ? NOTCH_QUIET : WHEEL_QUIET);
+    // Nothing to land on: the strip follows the wheel, and stays where it leaves it.
+    e.preventDefault();
+    endWheel();
+    owner.onHold();
+    const travel = motion.wheel(delta, e.deltaMode);
+    if (travel !== null) motion.moveTo(motion.destination() + travel);
+    else wheelTimer = setTimeout(wheelDue, WHEEL_QUIET);
   }
 
   // ── Handler ─────────────────────────────────────────────────────

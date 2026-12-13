@@ -51,15 +51,11 @@ export interface Motion {
   move(id: number, along: number, across: number, time: number): boolean;
   /** Ends a press, and returns the hand's speed (px/s) if it was a drag, else null. */
   lift(time: number): number | null;
-  /** Whether the wheel's gesture looks like notches: each a whole number of its first one, which is not small. */
-  notched(): boolean;
-  /** Where a wheel gesture of one event so far began at rest, or null. */
-  lone(): number | null;
   /**
-   * A turn of the wheel along the axis. Pixels move it at once. Lines and
-   * pages return how far they ask to go, for a stop to be found.
+   * A turn of the wheel on a strip with nothing to land on. Pixels move it at
+   * once. Lines and pages return how far they ask to go.
    */
-  wheel(delta: number, mode: number, time: number): number | null;
+  wheel(delta: number, mode: number): number | null;
 }
 
 /** Travel (px) before a press is a drag. */
@@ -71,10 +67,6 @@ const MAX_VELOCITY = 8000;
 const SAMPLE = 100;
 /** An unseen end this long (ms) after the last sample says nothing of the hand. */
 const LATE = 250;
-/** A wheel silent for this long (ms) starts again from rest, and is read again. */
-const WHEEL_GAP = 100;
-/** A gesture whose first pixel delta is from here on may be a wheel's notches. */
-export const WHEEL_NOTCH = 30;
 /** Samples of the hand kept: a ring, so a drag allocates nothing. */
 const TRAIL = 64;
 
@@ -96,11 +88,6 @@ export function createMotion(options: MotionOptions): Motion {
   let frame = 0;
   /** The time a spring was last drawn at: a spring that takes over loses none. */
   let clock: number | null = null;
-  let wheelTime: number | null = null;
-  /** The first delta of a gesture that may be notches, or 0. */
-  let notch = 0;
-  /** Where a gesture of one event so far began at rest, or null. */
-  let lone: number | null = null;
   /** How far the coordinates have moved under a throw or a glide since it began. */
   let shifted = 0;
   let target = 0;
@@ -306,20 +293,8 @@ export function createMotion(options: MotionOptions): Motion {
       return dragged ? handSpeed(time) : null;
     },
 
-    notched: (): boolean => notch > 0,
-    lone: (): number | null => lone,
-
-    wheel(delta: number, mode: number, time: number): number | null {
-      lone = null;
-      if (wheelTime === null || time - wheelTime > WHEEL_GAP) {
-        if (phase === IDLE) lone = position;
-        if (wheelTime !== null) cancel();
-        notch = mode || Math.abs(delta) < WHEEL_NOTCH ? 0 : Math.abs(delta);
-      }
-      wheelTime = time;
+    wheel(delta: number, mode: number): number | null {
       if (mode === 0) {
-        const notches = Math.abs(delta) / notch;
-        if (!(notches > 0.5 && Math.abs(notches - Math.round(notches)) <= 0.02)) notch = 0;
         cancel();
         position += delta;
         options.onFrame();
