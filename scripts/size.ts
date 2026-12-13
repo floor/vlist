@@ -105,15 +105,16 @@ export const SCENARIO_DEFS = [
   // Framework entries (#328): the hook alone, the framework external.
   { name: "vue",               imports: ["useVList"] },
   { name: "svelte",            imports: ["vlist"] },
+  { name: "svelte-attach",     imports: ["vlistAttachment"] },
   { name: "solid",             imports: ["createVList"] },
   { name: "react",             imports: ["useVList"] },
   { name: "react + grid",      imports: ["useVList", "grid"] },
 ] as const;
 
 /** Framework scenarios import their first name from the entry, the rest from vlist. */
-const FRAMEWORK_SCENARIO = /^(vue|svelte|solid|react)\b/;
+const FRAMEWORK_SCENARIO = /^(vue|svelte-attach|svelte|solid|react)\b/;
 /** Optional peer dependencies: an app has them, the bundle does not. */
-const FRAMEWORKS = ["react", "react-dom", "vue", "svelte", "solid-js"];
+const FRAMEWORKS = ["react", "react-dom", "vue", "svelte", "svelte/attachments", "solid-js"];
 
 export type ScenarioName = (typeof SCENARIO_DEFS)[number]["name"];
 
@@ -241,6 +242,9 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   carousel: kb(19.257),
   vue: kb(10.77),
   svelte: kb(10.67),
+  // #573 Svelte 5 attachment entry: measured 10824 B gzipped. +1% is 10932.24,
+  // so the pin is the smallest kb() value at or above it.
+  "svelte-attach": kb(10.677),
   solid: kb(10.73),
   react: kb(10.78),
   // #550 core inset: measured 13763 B gzipped. +1% is 13900.63, so the pin is

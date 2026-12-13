@@ -9,8 +9,8 @@ import { forceInclusionWrapper, sourceValueExports } from "./scripts/shipped-exp
 
 // Framework entries (#328): vlist/vue, vlist/svelte, vlist/solid, vlist/react.
 // The framework stays external: it is an optional peer dependency.
-const FRAMEWORK_ENTRIES = ["vue", "svelte", "solid", "react"];
-const FRAMEWORKS = ["react", "react-dom", "vue", "svelte", "solid-js"];
+const FRAMEWORK_ENTRIES = ["vue", "svelte", "svelte-attach", "solid", "react"];
+const FRAMEWORKS = ["react", "react-dom", "vue", "svelte", "svelte/attachments", "solid-js"];
 
 // Entries that import the core from dist/index.js (scripts/shared-core.ts).
 // vlist/synthetic stays standalone: deprecated, it bundles its own core and driver.
@@ -320,6 +320,7 @@ export async function build(options: BuildOptions = {}): Promise<void> {
     // Framework entries (#328), framework external.
     { name: "vue", imports: ["useVList"] },
     { name: "svelte", imports: ["vlist"] },
+    { name: "svelte-attach", imports: ["vlistAttachment"] },
     { name: "solid", imports: ["createVList"] },
     { name: "react", imports: ["useVList"] },
     { name: "react + grid", imports: ["useVList", "grid"] },
@@ -330,7 +331,7 @@ export async function build(options: BuildOptions = {}): Promise<void> {
 
   for (const { name, imports } of scenarios) {
     const scenarioEntry = ["synthetic", "native"].includes(name) ? resolve(`./src/${name}.ts`) : entryAbs;
-    const framework = /^(vue|svelte|solid|react)\b/.exec(name)?.[1];
+    const framework = /^(vue|svelte-attach|svelte|solid|react)\b/.exec(name)?.[1];
     const code = framework
       ? `import { ${imports[0]} } from "${resolve(`./src/${framework}.ts`)}";${imports.length > 1 ? ` import { ${imports.slice(1).join(", ")} } from "${entryAbs}";` : ""} globalThis._v = [${imports.join(", ")}];`
       : name.startsWith("synthetic +")

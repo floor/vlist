@@ -17,7 +17,7 @@ import {
 
 describe("size gate", () => {
   it("budgets every measured scenario", () => {
-    expect(SCENARIO_DEFS.length).toBe(32);
+    expect(SCENARIO_DEFS.length).toBe(33);
     for (const scenario of SCENARIO_DEFS) {
       expect(BUDGET_BYTES[scenario.name]).toBeGreaterThan(0);
     }
@@ -64,6 +64,7 @@ describe("size gate", () => {
       carousel: kb(19.257),
       vue: kb(10.77),
       svelte: kb(10.67),
+      "svelte-attach": kb(10.677),
       solid: kb(10.73),
       react: kb(10.78),
       "react + grid": kb(13.576),

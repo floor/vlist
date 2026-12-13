@@ -108,10 +108,34 @@ describe("the writer: the default branch, on the record", () => {
     );
   });
 
-  it("downloads the record of the run that triggered it", () => {
+  it("checks out before it downloads: the checkout cleans a record downloaded earlier", () => {
+    const steps = writer.jobs.gate.steps;
+    const checkout = steps.findIndex((step) => step.uses === "actions/checkout@v6");
+    const download = steps.findIndex((step) => step.uses?.startsWith("actions/download-artifact"));
+    expect(checkout).toBeGreaterThanOrEqual(0);
+    expect(download).toBeGreaterThan(checkout);
+  });
+
+  it("downloads the record of the run that triggered it, outside the workspace", () => {
     const download = stepNamed(writer.jobs.gate, "Download the record");
     expect(download.with?.["run-id"]).toEqual("${{ github.event.workflow_run.id }}");
     expect(download.with?.name).toEqual("review-gate-event");
+    expect(download.with?.path).toEqual("${{ runner.temp }}/record");
+  });
+
+  it("reads the file the recorder wrote, under the directory it downloaded to", () => {
+    // Derived, not spelled out twice: the recorder names the file it writes,
+    // the writer names the directory it downloads to, and the read has to be
+    // the two together. ${{ runner.temp }} and $RUNNER_TEMP are one directory.
+    const recorded = /writeFile\('([^']+)'/.exec(stepNamed(recorder.jobs.record, "Record the event").run ?? "");
+    const fileName = recorded?.[1] ?? "";
+    expect(fileName).toEqual("review-gate-event.json");
+    const downloadedTo = (stepNamed(writer.jobs.gate, "Download the record").with?.path ?? "")
+      .replace("${{ runner.temp }}", "$RUNNER_TEMP");
+    expect(downloadedTo).toEqual("$RUNNER_TEMP/record");
+    const run = stepNamed(writer.jobs.gate, "Evaluate the rule and publish the check").run ?? "";
+    expect(run).toContain(`record="${downloadedTo}/${fileName}"`);
+    expect(run.includes('record=record/')).toBe(false);
   });
 
   it("publishes only when the record, the pull request and the run name one head", () => {

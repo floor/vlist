@@ -11,10 +11,15 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Added
+
+- Svelte 5 attachment entry `vlist/svelte/attach` exporting `vlistAttachment` (and `onVListEvent`) for `{@attach ...}` (Svelte 5.32+). Takes a getter returning the same `config`, `plugins`, `onInstance` and `create` options as the `vlist` action, updating `config.items` in place via `setItems` without rebuilding the list while keeping `vlist/svelte` free of `svelte/attachments` for Svelte 4 compatibility (#573).
+
 ### Fixed
 
 - A table's column border runs the full height of the row. The cell had shrunk to its text, leaving a gap above and below the line.
 - A table's vertical scrollbar starts below the header again. The header stays level with the columns when they scroll sideways, including pinned columns.
+- A grouped table's column header sits above the group row again. The group row stays sticky underneath it.
 
 ## [3.10.0] - 2026-12-13
 
