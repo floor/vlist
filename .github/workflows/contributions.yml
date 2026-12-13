@@ -5,29 +5,43 @@ name: Outside contribution moves
 on:
   issues:
     types: [opened, reopened, labeled]
-  pull_request_target:
-    types: [opened, reopened, ready_for_review, synchronize, labeled]
   issue_comment:
     types: [created]
   # Review events are omitted. On a fork those runs get a read-only token, so a label write fails.
+  # Pull request events are recorded by "Outside contribution record" and applied here.
+  workflow_run:
+    workflows: ["Outside contribution record"]
+    types: [completed]
   workflow_dispatch: {}
 
 permissions: {}
 
-# One group per issue or pull request. A manual backfill shares one group.
+# One group per issue. A recorded pull request uses the workflow run id. A manual backfill shares one group.
 concurrency:
-  group: "contributions-${{ github.event.issue.number || github.event.pull_request.number || 'sweep' }}"
+  group: "contributions-${{ github.event.issue.number || github.event.pull_request.number || github.event.workflow_run.id || 'sweep' }}"
   cancel-in-progress: false
 
 jobs:
   label:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       issues: write
       pull-requests: write
-      contents: read
     steps:
+      - name: Download pull request record
+        if: github.event_name == 'workflow_run'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: outside-contribution-pr
+          github-token: ${{ github.token }}
+          run-id: ${{ github.event.workflow_run.id }}
+          path: record
       - name: Update contribution labels
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -71,6 +85,32 @@ jobs:
             if (TEAM_LOGINS.includes(login.toLowerCase())) return false;
             if (typeof actor.author_association !== "string") return false;
             return actor.author_association !== "OWNER" && actor.author_association !== "MEMBER";
+          }
+
+          const PR_ACTIONS = ["opened", "reopened", "ready_for_review", "synchronize"];
+
+          export function parseRecord(text) {
+            let value;
+            try {
+              value = JSON.parse(text);
+            } catch {
+              throw new Error("Invalid pull request record");
+            }
+            const number = value && value.number;
+            const action = value && value.action;
+            const headSha = value && value.headSha;
+            if (!Number.isSafeInteger(number) || number < 1) throw new Error("Invalid pull request number");
+            if (typeof action !== "string" || !PR_ACTIONS.includes(action)) {
+              throw new Error("Invalid pull request action");
+            }
+            if (typeof headSha !== "string" || !/^[0-9a-f]{40}$/.test(headSha)) {
+              throw new Error("Invalid pull request head");
+            }
+            return { number, action, headSha };
+          }
+
+          export function headsMatch(recordSha, pullSha, runSha) {
+            return typeof runSha === "string" && runSha !== "" && pullSha === runSha && recordSha === runSha;
           }
 
           export function nextLabels(state, move) {
@@ -189,7 +229,7 @@ jobs:
               if (kind === "" || !event.issue) return null;
               return { item: event.issue, kind, actor: event.sender, label: event.label && event.label.name };
             }
-            if (eventName === "pull_request_target") {
+            if (eventName === "pull_request") {
               const kind = event.action === "opened" ? "opened"
                 : event.action === "reopened" ? "reopened"
                 : event.action === "ready_for_review" ? "ready"
@@ -405,6 +445,28 @@ jobs:
             if (eventName === "workflow_dispatch") {
               const items = await listOpen(repository);
               for (const item of items) await sweepItem(repository, item);
+              return;
+            }
+            if (eventName === "workflow_run") {
+              const run = event.workflow_run;
+              if (!run || run.event !== "pull_request" || run.conclusion !== "success") return;
+              const record = parseRecord(readFileSync("record/pr-event.json", "utf8"));
+              const path = "repos/" + repository + "/pulls/" + record.number;
+              const response = await call("GET", path);
+              if (!response.ok) {
+                await cancel(response);
+                fail("GET", path, response.status);
+              }
+              const pull = await readJson(response);
+              if (!pull || pull.number !== record.number) throw new Error("Pull request did not match the record");
+              const pullSha = pull.head && pull.head.sha;
+              if (!headsMatch(record.headSha, pullSha, run.head_sha)) return;
+              const actor = run.actor;
+              await handleOne(repository, "pull_request", {
+                action: record.action,
+                sender: actor,
+                pull_request: pull,
+              });
               return;
             }
             await handleOne(repository, eventName, event);
