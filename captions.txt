@@ -8,4 +8,4 @@ native-bar-off-after-drag.png  Native, custom bar off, both pins, after a 2000 p
 dpr-1.25.png  Classic, both pins, scroll 0, device scale 1.25.
 dpr-1.5.png  Classic, both pins, scroll 0, device scale 1.5.
 old-3.9.0-scroll0.png  vlist 3.9.0, native, custom bar off, scroll 0.
-old-3.9.0-after-drag.png  vlist 3.9.0 after a 2000 px/s touch gesture.
+old-3.9.0-after-drag.png  vlist 3.9.0, both pins, after a 2000 px/s touch gesture.
