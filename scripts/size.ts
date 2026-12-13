@@ -153,8 +153,8 @@ const scenarios: Scenario[] = SCENARIO_DEFS.map((s) => ({
 // Budgets are fixed numbers. A budget catches a regression; it is not a
 // rounding. When a scenario goes over, the change that grew it is trimmed, or
 // the budget moves by the repo's own rule: a measured overrun moves the pin to
-// measured + 1%, the next step, decided by the lead/orchestrator and recorded
-// in the pull request — never raised quietly. The routine headroom rule of
+// measured + 1%, the next step, recorded in the pull request — never raised
+// quietly. The routine headroom rule of
 // 2026-09-18 — re-measure each budget, round up to the next 0.1 kB — is
 // retired (2026-10-18): a number moves on a recorded decision, not on a
 // re-measure. The sizes quoted in the README come from `bun run size`, never
@@ -164,12 +164,12 @@ const scenarios: Scenario[] = SCENARIO_DEFS.map((s) => ({
 // test/scripts/size.test.ts; raising either is a product decision, not a
 // chore. It was 9.9 kB until 2026-09-25: the 3.x fix cycle grew the core past
 // it while the gate was dark behind a failing typecheck (#287 alone cost 43
-// bytes), and Dr Jones chose 10.0 kB over trimming merged fixes. 10.0 kB
+// bytes), and 10.0 kB was chosen over trimming merged fixes. 10.0 kB
 // leaves the base 40 bytes of room, so the next core growth is a decision
 // again, on purpose. 10.3 kB since 2026-09-27: `scroll.mode` (RFC-015, #319)
 // hands a list past the browser's size limit to synthetic input by itself,
 // loading the driver only then. It costs the core 301 bytes, after a trim pass
-// from 405; Dr Jones chose it over keeping the handoff opt-in. 10.59 kB since
+// from 405; it was chosen over keeping the handoff opt-in. 10.59 kB since
 // 2026-10-20: `remeasureItem` (#347) adds a core API every bundle includes,
 // +189 to +248 bytes per scenario (the +177 to +236 logged on the pull request
 // was final-minus-stub: its before-table was measured at the RED commit, which
@@ -193,11 +193,10 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   native: kb(10.59),
   // #339: owner-only focus recovery, including engines without removal focusout.
   // #380: the groups index-space translators. Measured 12446 bytes gzipped,
-  // 56 over the 12.1 kB ceiling; the owner granted a one-time exception to
-  // 12.2 kB (12492) on 2026-10-18 instead of trimming the fix's machinery.
+  // 56 over the 12.1 kB ceiling; a one-time exception to 12.2 kB (12492) was
+  // made on 2026-10-18 instead of trimming the fix's machinery.
   // A budget moves by the repo's own rule: a measured overrun moves the pin to
-  // measured + 1%, decided by the lead/orchestrator and recorded in the pull
-  // request.
+  // measured + 1%, recorded in the pull request.
   a11y: kb(12.51),
   // #550 core inset: measured 14261 B gzipped. +1% is 14403.61, so the pin is
   // the smallest kb() value at or above it. #550 core inset.
