@@ -1,0 +1,11 @@
+gutter-right-pin.png  Classic LTR, right pin, scroll 0. Header stops at the viewport; the rowgroup spans the root.
+native-bar-off-scroll0.png  Native, custom bar off, scroll 0, both bars.
+native-bar-on-scroll0.png  Native, custom bar on, scroll 0, both bars.
+synthetic-bar-on-scroll0.png  Synthetic, custom bar on, scroll 0.
+auto-bar-off-scroll0.png  Auto, custom bar off, scroll 0.
+native-bar-off-mid.png  Native, custom bar off, vertical mid-list, horizontal origin.
+native-bar-off-after-drag.png  Native, custom bar off, both pins, after a 2000 px/s touch gesture.
+dpr-1.25.png  Classic, both pins, scroll 0, device scale 1.25.
+dpr-1.5.png  Classic, both pins, scroll 0, device scale 1.5.
+old-3.9.0-scroll0.png  vlist 3.9.0, native, custom bar off, scroll 0.
+old-3.9.0-after-drag.png  vlist 3.9.0 after a 2000 px/s touch gesture.
