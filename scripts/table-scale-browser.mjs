@@ -63,6 +63,7 @@ window.probe = () => ({
   rowsInDom: document.querySelectorAll('.vlist-item, .vlist-table-row').length,
   contentHeight: content ? content.style.height : null,
   viewportScrollTop: viewport.scrollTop,
+  scrollPosition: list.getScrollPosition(),
   customScrollbar: viewport.classList.contains('vlist-viewport--custom-scrollbar'),
   modes: modes.slice(),
   errors: errors.slice(),
@@ -164,6 +165,7 @@ try {
       swapWaitMs,
       contentHeight: before.contentHeight,
       viewportScrollTopAfter: after.viewportScrollTop,
+      scrollPositionAfter: Math.round(after.scrollPosition),
       rowsInDom: before.rowsInDom,
     });
     console.log("CASE " + JSON.stringify(results.at(-1)));
