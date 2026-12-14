@@ -247,18 +247,19 @@ describe("columnReorder — moveColumn, in-place cells, and ARIA (#113)", () => 
     expect(list.getColumnOrder()).toEqual(["E", "A", "C", "D", "B", "F"]);
     expect(getHeaderOrder(root)).toEqual(["E", "A", "C", "D", "B", "F"]);
 
-    // Verify first row cells match new order and left offsets
+    // Verify first row cells match new order and stay in flex flow (no relative `left`)
     const row0Cells = Array.from(
       root.querySelectorAll<HTMLElement>('.vlist-table-row[data-index="0"] .vlist-table-cell'),
     );
     expect(row0Cells.map((c) => c.textContent)).toEqual(["E0", "A0", "C0", "D0", "B0", "F0"]);
-    expect(row0Cells.map((c) => c.style.left)).toEqual([
-      "0px",
+    expect(row0Cells.map((c) => c.style.left)).toEqual(["", "", "", "", "", ""]);
+    expect(row0Cells.map((c) => c.style.width)).toEqual([
       "100px",
-      "200px",
-      "300px",
-      "400px",
-      "500px",
+      "100px",
+      "100px",
+      "100px",
+      "100px",
+      "100px",
     ]);
   });
 
@@ -285,12 +286,13 @@ describe("columnReorder — moveColumn, in-place cells, and ARIA (#113)", () => 
     // Zero cell() template executions during reorder!
     expect(cellCalls).toEqual(beforeCalls);
 
-    // Same DOM element moved to index 4
+    // Same DOM element moved to index 4, with no relative `left` offset
     const row0CellsAfter = root.querySelectorAll<HTMLElement>(
       '.vlist-table-row[data-index="0"] .vlist-table-cell',
     );
     expect(row0CellsAfter[4]).toBe(row0CellB);
-    expect(row0CellsAfter[4]!.style.left).toBe("400px");
+    expect(row0CellsAfter[4]!.style.left).toBe("");
+    expect(row0CellsAfter[4]!.style.width).toBe("100px");
   });
 
   it("updates aria-colindex (1..N), announces move in its own polite live region without overwriting multi-sort aria-describedby, and removes the live region on destroy", () => {

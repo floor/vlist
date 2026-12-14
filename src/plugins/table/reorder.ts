@@ -283,7 +283,6 @@ export function columnReorder<T extends VListItem = VListItem>(
         }
         for (let c = 0; c < rCells.length && c < cols.length; c++) {
           const cell = rCells[c] as HTMLElement;
-          cell.style.left = `${cols[c]!.offset}px`;
           cell.style.width = `${cols[c]!.width}px`;
           cell.setAttribute("aria-colindex", String(c + 1));
         }
