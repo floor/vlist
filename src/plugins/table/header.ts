@@ -36,7 +36,6 @@ const setAttr = (el: HTMLElement, name: string, val?: string | null | false): vo
 
 export const createTableHeader = <T extends VListItem = VListItem>(
   root: HTMLElement,
-  viewport: HTMLElement,
   headerHeight: number,
   classPrefix: string,
   onResize: (columnIndex: number, newWidth: number) => void,
@@ -59,11 +58,8 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   element.appendChild(scrollContainer);
 
   rowgroup.appendChild(element);
-  // The header row is the viewport's first child and sticks to its top (#550):
-  // the scroller moves it horizontally with the rows and pins it vertically.
-  // The sticky box is styled in vlist-table.css from --vlist-table-header-height.
-  rowgroup.className = `${classPrefix}-table-header-rowgroup`;
-  viewport.insertBefore(rowgroup, viewport.firstChild);
+  root.insertBefore(rowgroup, root.firstChild);
+  root.style.setProperty("--vlist-table-header-height", `${headerHeight}px`);
 
   const cells = scrollContainer.children as unknown as ArrayLike<
     HTMLElement & { _sort?: HTMLElement }
@@ -212,6 +208,10 @@ export const createTableHeader = <T extends VListItem = VListItem>(
       setAttr(cell, "aria-sort", sortIdx === 0 && (s!.direction === "asc" ? "ascending" : "descending"));
       setDesc(cell, sortIdx > 0);
     }
+  };
+
+  const syncScroll = (scrollLeft: number): void => {
+    scrollContainer.style.transform = `translateX(${-scrollLeft}px)`;
   };
 
   const onPointerDown = (e: PointerEvent): void => {
@@ -385,6 +385,7 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     element.removeEventListener("click", onCellClick);
     element.removeEventListener("keydown", onKeyDown);
     element.removeEventListener("focusin", onFocusIn);
+    root.style.removeProperty("--vlist-table-header-height");
     liveRegion = null;
     rowgroup.remove();
     currentSorts = [];
@@ -399,5 +400,6 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     show,
     hide,
     destroy,
-  } as TableHeader<T>;
+    syncScroll,
+  } as TableHeader<T> & { syncScroll: (scrollLeft: number) => void };
 };

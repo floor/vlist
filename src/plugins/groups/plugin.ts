@@ -1066,12 +1066,8 @@ export function groups<T extends VListItem = VListItem>(
 
         if (offset < sp + padStart) {
           ctx.scroll.to(Math.max(minPos, offset - padStart));
-        } else if (offset + size + mainPadStart + padEnd > sp + cs) {
-          // The content's start padding (a table's sticky header row is one,
-          // #550) pushes the rows down inside the content, so a row's bottom
-          // sits at mainPadStart + offset + size. The page band is a window
-          // band, not content, so it stays out of this shift.
-          ctx.scroll.to(offset + size + mainPadStart + padEnd - cs);
+        } else if (offset + size + padEnd > sp + cs) {
+          ctx.scroll.to(offset + size + padEnd - cs);
         }
       });
 
@@ -1128,9 +1124,7 @@ export function groups<T extends VListItem = VListItem>(
               pos = offset - startPad - (cs - startPad - pagePad.end - itemSize) / 2;
               break;
             case "end":
-              // mainPadStart shifts the rows down inside the content (a table's
-              // sticky header row is one, #550), so the bottom needs it too.
-              pos = endBottom + mainPadStart - cs + endPad;
+              pos = endBottom - cs + endPad;
               break;
             default:
               pos = offset - startPad;

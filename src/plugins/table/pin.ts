@@ -62,7 +62,7 @@ export function columnPin<T extends VListItem = VListItem>(
   config?: ColumnPinConfig,
 ): TableFeature<T, ColumnPinMethods> {
   let syncBodyFn: (() => void) | null = null;
-  let syncLayoutFn: (() => void) | null = null;
+  let syncOffsetsFn: (() => void) | null = null;
 
   return {
     name: "columnPin",
@@ -72,15 +72,18 @@ export function columnPin<T extends VListItem = VListItem>(
       plugin.hooks = hooks;
       const prevCommit = hooks.onCommit;
       const prevResize = hooks.onResize;
+      const prevAfter = hooks.onAfterScroll;
       hooks.onCommit = (state): void => {
         prevCommit?.(state);
         syncBodyFn?.();
       };
-      // A resize changes column offsets, so the sticky offsets are re-applied.
-      // Scrolling writes nothing: the browser pins the cells (#550).
       hooks.onResize = (width: number, height: number): void => {
         prevResize?.(width, height);
-        syncLayoutFn?.();
+        syncOffsetsFn?.();
+      };
+      hooks.onAfterScroll = (position: number, direction: number): void => {
+        prevAfter?.(position, direction);
+        syncOffsetsFn?.();
       };
 
       const prevSetup = plugin.setup;
@@ -193,6 +196,7 @@ export function columnPin<T extends VListItem = VListItem>(
       };
 
       let lastLeftOffset = NaN;
+      let lastRightOffset = NaN;
 
       const paging = dom.root.classList.contains(`${classPrefix}--page`);
       const room = (): number =>
@@ -209,21 +213,35 @@ export function columnPin<T extends VListItem = VListItem>(
         if (from) scrollTo(intoViewport ? 0 : from, scrollY);
       };
 
-      /**
-       * Whether pins exist at all decides how the cross axis scrolls on a page
-       * table, and that is all a scroll no longer has to decide: pinned cells
-       * are sticky and the browser pins them (#550).
-       */
-      const syncPinPresence = (): void => {
+      const syncPinOffsets = (): void => {
         const hasPins = leftOrder.length > 0 || rightOrder.length > 0;
         const wasPinned = !Number.isNaN(lastLeftOffset);
         if (!hasPins) {
-          if (wasPinned) movePageScroll(false);
+          if (!wasPinned) return;
+          movePageScroll(false);
           lastLeftOffset = NaN;
+          lastRightOffset = NaN;
+          dom.root.style.removeProperty("--vlist-table-pin-left");
+          dom.root.style.removeProperty("--vlist-table-pin-right");
           return;
         }
         if (!wasPinned) movePageScroll(true);
-        lastLeftOffset = 0;
+        const viewportWidth = dom.viewport.clientWidth || ctx.getState().crossSize;
+        const scrollLeft = dom.viewport.scrollLeft + (crossRTL ? room() : 0);
+        const leftOffset = leftOrder.length > 0 ? Math.max(0, scrollLeft) : 0;
+        const rightOffset =
+          rightOrder.length > 0 && viewportWidth > 0
+            ? Math.min(0, scrollLeft + viewportWidth - layout.totalWidth)
+            : 0;
+        if (leftOffset === lastLeftOffset && rightOffset === lastRightOffset) return;
+        if (leftOffset !== lastLeftOffset) {
+          lastLeftOffset = leftOffset;
+          dom.root.style.setProperty("--vlist-table-pin-left", `${leftOffset}px`);
+        }
+        if (rightOffset !== lastRightOffset) {
+          lastRightOffset = rightOffset;
+          dom.root.style.setProperty("--vlist-table-pin-right", `${rightOffset}px`);
+        }
       };
 
       const applyCellPinState = (
@@ -239,29 +257,10 @@ export function columnPin<T extends VListItem = VListItem>(
         const isLeftLast = isLeft && colIndex === leftCount - 1;
         const isRightFirst = isRight && colIndex === totalCols - rightCount;
 
-        const wasPinned = cell.dataset.pin;
         cell.classList.toggle(isHeader ? hdrPinLeftClass : cellPinLeftClass, isLeft);
         cell.classList.toggle(isHeader ? hdrPinLeftLastClass : cellPinLeftLastClass, isLeftLast);
         cell.classList.toggle(isHeader ? hdrPinRightClass : cellPinRightClass, isRight);
         cell.classList.toggle(isHeader ? hdrPinRightFirstClass : cellPinRightFirstClass, isRightFirst);
-
-        // The scroller moves every cell; a pinned one sticks at the column's
-        // own offset inside it, so the browser pins it on the compositor.
-        const col = layout.columns[colIndex];
-        if (isLeft) {
-          cell.style.position = "sticky";
-          cell.style.left = `${col ? col.offset : 0}px`;
-          cell.style.right = "";
-        } else if (isRight) {
-          const right = col ? Math.max(0, layout.totalWidth - (col.offset + col.width)) : 0;
-          cell.style.position = "sticky";
-          cell.style.right = `${right}px`;
-          cell.style.left = "";
-        } else if (wasPinned) {
-          cell.style.position = "";
-          cell.style.left = "";
-          cell.style.right = "";
-        }
 
         if (isLeft) cell.dataset.pin = "left";
         else if (isRight) cell.dataset.pin = "right";
@@ -319,7 +318,7 @@ export function columnPin<T extends VListItem = VListItem>(
         pinVersion++;
         syncHeaderPinClasses();
         syncBodyPinClasses();
-        syncPinPresence();
+        syncPinOffsets();
       };
 
       const applyPartition = (): void => {
@@ -385,7 +384,7 @@ export function columnPin<T extends VListItem = VListItem>(
           syncBodyPinClasses();
         }
       };
-      syncLayoutFn = syncAllPins;
+      syncOffsetsFn = syncPinOffsets;
 
       // ── Public Methods ──────────────────────────────────────────
 
@@ -453,11 +452,11 @@ export function columnPin<T extends VListItem = VListItem>(
         syncAllPins,
       }));
 
-      // ── Resize Listeners ────────────────────────────────────────
-      // Column offsets move when the layout changes; a scroll does not touch
-      // them any more.
+      // ── Scroll & Resize Listeners ───────────────────────────────
 
-      const offResize = emitter.on("resize", () => syncAllPins());
+      dom.viewport.addEventListener("scroll", syncPinOffsets, { passive: true });
+
+      const offResize = emitter.on("resize", () => syncPinOffsets());
       const offColResize = emitter.on(
         "column:resize" as never,
         ((ev: ColumnResizeEvent) => {
@@ -467,7 +466,7 @@ export function columnPin<T extends VListItem = VListItem>(
               break;
             }
           }
-          syncAllPins();
+          syncPinOffsets();
         }) as never,
       );
 
@@ -507,10 +506,9 @@ export function columnPin<T extends VListItem = VListItem>(
             Math.min(col.offset - leftWidth, col.offset + col.width - (viewportWidth - rightWidth)),
           );
         }
-        // Setting scrollLeft moves the scroller; the pinned cells are sticky,
-        // so they follow it without another offset write.
         if (nextScroll >= 0 && nextScroll !== scrollLeft) {
           dom.viewport.scrollLeft = nextScroll - o;
+          syncPinOffsets();
         }
       };
 
@@ -561,14 +559,17 @@ export function columnPin<T extends VListItem = VListItem>(
       // ── Cleanup ─────────────────────────────────────────────────
 
       ctx.hooks.onDestroy((): void => {
+        dom.viewport.removeEventListener("scroll", syncPinOffsets);
         dom.root.removeEventListener("focusin", onRootFocusIn);
         dom.root.removeEventListener("keydown", onRootKeyDownCapture, true);
         dom.root.onwheel = null;
         offResize();
         offColResize();
         dom.root.classList.remove(rootPinnedClass);
+        dom.root.style.removeProperty("--vlist-table-pin-left");
+        dom.root.style.removeProperty("--vlist-table-pin-right");
         syncBodyFn = null;
-        syncLayoutFn = null;
+        syncOffsetsFn = null;
       });
   }
 }

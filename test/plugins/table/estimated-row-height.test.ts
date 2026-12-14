@@ -134,11 +134,10 @@ describe("table — estimatedRowHeight deprecation", () => {
       const fixture = createFixture({ columns, rowHeight: 41, estimatedRowHeight: 80 }, 23);
       try {
         expect(warnings).toHaveLength(0);
-        // Rows start below the sticky header row, which is 41px here (#550).
         expect(fixture.rows()).toEqual([
+          { height: "41px", transform: "translateY(0px)" },
           { height: "41px", transform: "translateY(41px)" },
           { height: "41px", transform: "translateY(82px)" },
-          { height: "41px", transform: "translateY(123px)" },
         ]);
       } finally {
         fixture.cleanup();
@@ -150,11 +149,10 @@ describe("table — estimatedRowHeight deprecation", () => {
     withWarnings("development", () => {
       const fixture = createFixture(estimateOnly(80), 23);
       try {
-        // No numeric rowHeight: the header row keeps the 40px default (#550).
         expect(fixture.rows()).toEqual([
-          { height: "23px", transform: "translateY(40px)" },
-          { height: "23px", transform: "translateY(63px)" },
-          { height: "23px", transform: "translateY(86px)" },
+          { height: "23px", transform: "translateY(0px)" },
+          { height: "23px", transform: "translateY(23px)" },
+          { height: "23px", transform: "translateY(46px)" },
         ]);
       } finally {
         fixture.cleanup();
@@ -167,9 +165,9 @@ describe("table — estimatedRowHeight deprecation", () => {
       const fixture = createFixture(estimateOnly(80));
       try {
         expect(fixture.rows()).toEqual([
+          { height: "40px", transform: "translateY(0px)" },
           { height: "40px", transform: "translateY(40px)" },
           { height: "40px", transform: "translateY(80px)" },
-          { height: "40px", transform: "translateY(120px)" },
         ]);
       } finally {
         fixture.cleanup();
@@ -181,11 +179,10 @@ describe("table — estimatedRowHeight deprecation", () => {
     withWarnings("development", () => {
       const fixture = createFixture({ columns, rowHeight: 41, estimatedRowHeight: 80 }, 23);
       try {
-        // Rows start below the sticky header row, which is 41px here (#550).
         expect(fixture.rows()).toEqual([
+          { height: "41px", transform: "translateY(0px)" },
           { height: "41px", transform: "translateY(41px)" },
           { height: "41px", transform: "translateY(82px)" },
-          { height: "41px", transform: "translateY(123px)" },
         ]);
       } finally {
         fixture.cleanup();
@@ -202,11 +199,10 @@ describe("table — estimatedRowHeight deprecation", () => {
         estimatedRowHeight: 80,
       }, 23);
       try {
-        // A function rowHeight leaves the header row at the 40px default (#550).
         expect(fixture.rows()).toEqual([
-          { height: "31px", transform: "translateY(40px)" },
-          { height: "47px", transform: "translateY(71px)" },
-          { height: "59px", transform: "translateY(118px)" },
+          { height: "31px", transform: "translateY(0px)" },
+          { height: "47px", transform: "translateY(31px)" },
+          { height: "59px", transform: "translateY(78px)" },
         ]);
       } finally {
         fixture.cleanup();
