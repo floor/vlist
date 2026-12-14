@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+The table is back to its 3.9.0 behaviour: a dragged column keeps every cell under its header.
+
+Who is affected: every list using `table()` with `columnReorder()`, which misplaced body cells after a drag since 3.9.1. Also: a right-pinned column in synthetic scroll mode with classic scrollbars, 15 px off in 3.11.0. The #550 header-lag fix goes with the restore. Sizes: `table()` goes from 17,250 to 17,137 bytes gzipped, with `columnPin()` from 19,232 to 19,145 and with `columnReorder()` from 19,544 to 19,456; the base stays at 10,677 bytes.
+
 ### Fixed
 
 - Restored the `table()` plugin and `vlist-table.css` to their v3.9.0 implementation by reverting #577 and #561. This fixes column reorder (`columnReorder()`), which had misaligned body cells and pushed trailing columns out of view since 3.9.1 (affecting 3.9.1, 3.10.0, and 3.11.0), and restores the v3.9.0 scrollbar, column borders, and header layout as they were.
