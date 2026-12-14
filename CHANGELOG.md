@@ -11,6 +11,8 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+## [3.11.1] - 2026-12-14
+
 The table is back to its 3.9.0 behaviour: a dragged column keeps every cell under its header.
 
 Who is affected: every list using `table()` with `columnReorder()`, which misplaced body cells after a drag since 3.9.1. Also: a right-pinned column in synthetic scroll mode with classic scrollbars, 15 px off in 3.11.0. The #550 header-lag fix goes with the restore. Sizes: `table()` goes from 17,250 to 17,137 bytes gzipped, with `columnPin()` from 19,232 to 19,145 and with `columnReorder()` from 19,544 to 19,456; the base stays at 10,677 bytes.
@@ -2517,7 +2519,8 @@ See [docs/migration.md](docs/migration.md) for the full v1 → v2 migration guid
 
 - **selection**: Implement ARIA multi-select keyboard model with configurable shiftArrowToggle
 
-[Unreleased]: https://github.com/floor/vlist/compare/v3.11.0...HEAD
+[Unreleased]: https://github.com/floor/vlist/compare/v3.11.1...HEAD
+[3.11.1]: https://github.com/floor/vlist/compare/v3.11.0...v3.11.1
 [3.11.0]: https://github.com/floor/vlist/compare/v3.10.0...v3.11.0
 [3.10.0]: https://github.com/floor/vlist/compare/v3.9.1...v3.10.0
 [3.9.1]: https://github.com/floor/vlist/compare/v3.9.0...v3.9.1
