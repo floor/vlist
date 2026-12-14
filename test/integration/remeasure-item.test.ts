@@ -166,9 +166,11 @@ describe("remeasureItem — table with a function rowHeight", () => {
 
       // Before: 30 rows of 40px, content 1200px.
       expect(row2!.style.height).toBe("40px");
-      expect(row2!.style.transform).toBe("translateY(80px)");
-      expect(row3!.style.transform).toBe("translateY(120px)");
-      expect(f.content().style.height).toBe("1200px");
+      // Row 2 is painted below the 20px header row (#550).
+      expect(row2!.style.transform).toBe("translateY(100px)");
+      expect(row3!.style.transform).toBe("translateY(140px)");
+      // Content covers the rows plus the 20px header row the scroller crosses (#550).
+      expect(f.content().style.height).toBe("1220px");
 
       // The content now needs 80px, but no item data was written: the new
       // height is only visible to the size function.
@@ -180,11 +182,11 @@ describe("remeasureItem — table with a function rowHeight", () => {
       expect(row2!.style.height).toBe("80px");
 
       // Every later row moved down by the delta.
-      expect(row3!.style.transform).toBe("translateY(160px)");
-      expect(row4!.style.transform).toBe("translateY(200px)");
+      expect(row3!.style.transform).toBe("translateY(180px)");
+      expect(row4!.style.transform).toBe("translateY(220px)");
 
       // The scroll content grew with it.
-      expect(f.content().style.height).toBe("1240px");
+      expect(f.content().style.height).toBe("1260px");
     } finally {
       f.dispose();
     }
@@ -610,9 +612,9 @@ describe("remeasureItem — scroll limits", () => {
 
 type SizePairing = "core" | "table" | "groups" | "table + groups";
 
-// The header row sits above the viewport, so a row's painted offset is the
-// engine offset.
-const headerInset = (_pairing: string): number => 0;
+// A table scrolls its header row inside the viewport, so its rows are painted
+// that much further down than the engine offset (#550).
+const headerInset = (pairing: string): number => (pairing.includes("table") ? 20 : 0);
 
 function buildPairing(
   pairing: SizePairing,

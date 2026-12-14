@@ -124,7 +124,9 @@ it("deferred table warns on its first size commit when creation did not know its
       expect(warnings).toHaveLength(0);
       expect(() => frame(performance.now())).not.toThrow();
       expect(warnings).toHaveLength(1);
-      expect(warnings[0]).toMatch(/20000000px.*16777216px.*https:\/\/vlist.io\/docs\/rfcs\/RFC-014-Scroll-Input-Model/);
+      // The table's header row (its rowHeight by default) is part of the
+      // content the scroller crosses, so the first known size is 30,000,000px (#550).
+      expect(warnings[0]).toMatch(/30000000px.*16777216px.*https:\/\/vlist.io\/docs\/rfcs\/RFC-014-Scroll-Input-Model/);
     } finally { list.destroy(); }
   } finally {
     host.remove(); console.warn = originalWarn; globalThis.requestAnimationFrame = originalRaf;
