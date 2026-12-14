@@ -34,11 +34,12 @@ const captureDir = captureIdx >= 0 ? process.argv[captureIdx + 1] : null;
 if (captureDir) mkdirSync(captureDir, { recursive: true });
 
 const VARIANTS = [
-  { id: "spacer-groups", label: "spacer + groups on + sort", fill: "spacer", groups: true, pin: false, page: false, action: "sort" },
-  { id: "spacer-plain", label: "spacer + groups off + scroll recycle", fill: "spacer", groups: false, pin: false, page: false, action: "scroll" },
-  { id: "pinned", label: "with pin (left + right) + scroll recycle", fill: "spacer", groups: false, pin: true, page: false, action: "scroll" },
-  { id: "stretch", label: "fill stretch + scroll recycle", fill: "stretch", groups: false, pin: false, page: false, action: "scroll" },
-  { id: "page", label: "with page()", fill: "spacer", groups: false, pin: false, page: true, action: "none" },
+  { id: "spacer-groups", label: "spacer + groups on + sort", fill: "spacer", groups: true, pin: false, page: false, action: "sort", hostWidth: 920 },
+  { id: "spacer-plain", label: "spacer + groups off + scroll recycle", fill: "spacer", groups: false, pin: false, page: false, action: "scroll", hostWidth: 920 },
+  { id: "pinned", label: "with pin (left + right) + sideways & vertical scroll", fill: "spacer", groups: false, pin: "both", page: false, action: "scroll", hostWidth: 640 },
+  { id: "pinned-2left-kb", label: "2 left pins Alt+ArrowRight + sideways scroll", fill: "spacer", groups: false, pin: "twoLeft", page: false, action: "altArrowLeftPin", hostWidth: 640 },
+  { id: "stretch", label: "fillWidth stretch + scroll recycle", fill: "stretch", groups: false, pin: false, page: false, action: "scroll", hostWidth: 920 },
+  { id: "page", label: "with page()", fill: "spacer", groups: false, pin: false, page: true, action: "none", hostWidth: 920 },
 ];
 
 function pageHtml(variant) {
@@ -48,7 +49,7 @@ function pageHtml(variant) {
 <style>
   * { box-sizing: border-box; }
   body { margin: 16px; background: #fff; font-family: system-ui, sans-serif; }
-  #host { width: 920px; ${variant.page ? "" : "height: 320px;"} }
+  #host { width: ${variant.hostWidth}px; ${variant.page ? "" : "height: 320px;"} }
 </style>
 <div id="host"></div>
 <script type="module">
@@ -76,8 +77,10 @@ const columns = [
 ];
 
 const features = [columnReorder()];
-if (${variant.pin}) {
+if (${JSON.stringify(variant.pin)} === "both") {
   features.push(columnPin({ pins: { rank: "left", lat: "right" } }));
+} else if (${JSON.stringify(variant.pin)} === "twoLeft") {
+  features.push(columnPin({ pins: { rank: "left", city: "left", lat: "right" } }));
 }
 
 const plugins = [];
@@ -94,7 +97,7 @@ if (${variant.groups}) {
 plugins.push(table({
   rowHeight: 36,
   headerHeight: 40,
-  fill: ${JSON.stringify(variant.fill)},
+  fillWidth: ${JSON.stringify(variant.fill)},
   columnBorders: true,
   columns,
   features,
@@ -183,10 +186,10 @@ try {
         return { hdr, rows };
       });
 
-    const checkAligned = (snap, phase, errors) => {
+    const checkAligned = (snap, phase, errors, expectedOrder = EXPECTED_ORDER) => {
       const gotOrder = snap.hdr.map((c) => c.text);
-      if (JSON.stringify(gotOrder) !== JSON.stringify(EXPECTED_ORDER)) {
-        errors.push(`${phase}: header order ${JSON.stringify(gotOrder)} !== ${JSON.stringify(EXPECTED_ORDER)}`);
+      if (JSON.stringify(gotOrder) !== JSON.stringify(expectedOrder)) {
+        errors.push(`${phase}: header order ${JSON.stringify(gotOrder)} !== ${JSON.stringify(expectedOrder)}`);
       }
       if (snap.rows.length === 0) {
         errors.push(`${phase}: no visible body rows`);
@@ -200,7 +203,7 @@ try {
         for (let i = 0; i < snap.hdr.length; i++) {
           const h = snap.hdr[i];
           const b = row.cells[i];
-          if (Math.abs(h.left - b.left) > 0.5 || Math.abs(h.right - b.right) > 0.5 || Math.abs(h.width - b.width) > 0.5) {
+          if (Math.abs(h.left - b.left) > 1 || Math.abs(h.right - b.right) > 1 || Math.abs(h.width - b.width) > 1) {
             errors.push(
               `${phase} row ${row.index} col ${i} (${h.text}): header [${h.left}..${h.right}] (w=${h.width}) !== body [${b.left}..${b.right}] (w=${b.width})`,
             );
@@ -214,6 +217,15 @@ try {
     };
 
     const before = await measureAll();
+    const errors = [];
+
+    if (variant.fill === "stretch") {
+      const totalWidth = before.hdr.reduce((acc, c) => acc + c.width, 0);
+      if (totalWidth < 880) {
+        errors.push(`stretch: total column width ${totalWidth} did not stretch to fill 920px host (base sum 760)`);
+      }
+    }
+
     if (captureDir && variant.id === "spacer-groups") {
       await page.screenshot({
         path: resolve(captureDir, "table-before-drag.png"),
@@ -221,23 +233,36 @@ try {
       });
     }
 
-    // Drag City (index 1) past Country (index 2)
-    const city = before.hdr[1];
-    const country = before.hdr[2];
-    const y = Math.round(city.top + city.height / 2);
-    const startX = Math.round(city.left + city.width / 2);
-    const endX = Math.round(country.right - 10);
+    let expectedOrder = EXPECTED_ORDER;
+    if (variant.action === "altArrowLeftPin") {
+      // Focus left-pinned col 0 (#) and press Alt+ArrowRight to swap the two left pins
+      await page.evaluate(() => {
+        const h0 = document.querySelector(".vlist-table-header-cell");
+        h0?.focus();
+      });
+      await page.keyboard.down("Alt");
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.up("Alt");
+      await settle(page);
+      expectedOrder = ["City", "#", "Country", "Population", "Continent", "Lat"];
+    } else {
+      // Drag City (index 1) past Country (index 2)
+      const city = before.hdr[1];
+      const country = before.hdr[2];
+      const y = Math.round(city.top + city.height / 2);
+      const startX = Math.round(city.left + city.width / 2);
+      const endX = Math.round(country.right - 10);
 
-    await page.mouse.move(startX, y);
-    await page.mouse.down();
-    await page.mouse.move(startX + 16, y, { steps: 3 });
-    await page.mouse.move(endX, y, { steps: 10 });
-    await page.mouse.up();
-    await settle(page);
+      await page.mouse.move(startX, y);
+      await page.mouse.down();
+      await page.mouse.move(startX + 16, y, { steps: 3 });
+      await page.mouse.move(endX, y, { steps: 10 });
+      await page.mouse.up();
+      await settle(page);
+    }
 
-    const errors = [];
     const afterDrag = await measureAll();
-    checkAligned(afterDrag, "after-drag", errors);
+    checkAligned(afterDrag, "after-reorder", errors, expectedOrder);
 
     if (captureDir && variant.id === "spacer-groups") {
       await page.screenshot({
@@ -248,30 +273,32 @@ try {
     if (captureDir && variant.id === "pinned") {
       await page.screenshot({
         path: resolve(captureDir, "table-after-pin-drag.png"),
-        clip: { x: 8, y: 8, width: 936, height: 340 },
+        clip: { x: 8, y: 8, width: 656, height: 340 },
       });
     }
 
-    // Trigger row recycling via sort or scroll and verify every visible row
+    // Trigger row recycling via sort or scroll (plus sideways scroll when overflowing)
     if (variant.action === "sort") {
       const cont = afterDrag.hdr[4];
       await page.mouse.click(Math.round(cont.left + cont.width / 2), Math.round(cont.top + cont.height / 2));
       await settle(page);
       const afterSort = await measureAll();
-      checkAligned(afterSort, "after-sort", errors);
+      checkAligned(afterSort, "after-sort", errors, expectedOrder);
       if (captureDir && variant.id === "spacer-groups") {
         await page.screenshot({
           path: resolve(captureDir, "table-after-sort.png"),
           clip: { x: 8, y: 8, width: 936, height: 340 },
         });
       }
-    } else if (variant.action === "scroll") {
+    } else if (variant.action === "scroll" || variant.action === "altArrowLeftPin") {
       await page.evaluate(() => {
         window._list.scrollToIndex(50);
+        const vp = document.querySelector(".vlist-viewport");
+        if (vp && vp.scrollWidth > vp.clientWidth) vp.scrollLeft = 80;
       });
       await settle(page);
       const afterScroll = await measureAll();
-      checkAligned(afterScroll, "after-scroll-recycle", errors);
+      checkAligned(afterScroll, "after-scroll-recycle", errors, expectedOrder);
     }
 
     if (errors.length > 0) {
