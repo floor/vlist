@@ -44,9 +44,7 @@ export const settle = (page, selector = null, frames = 2) => page.evaluate(async
   if (!root) return;
   for (;;) {
     // getAnimations() flushes style, so a transition the last change started is in the list.
-    // A scroll-timeline animation stays running for the life of the scroller, so it is not one of those.
-    const running = root.getAnimations({ subtree: true }).filter(a =>
-      a.playState !== "finished" && a.timeline === document.timeline);
+    const running = root.getAnimations({ subtree: true }).filter(a => a.playState !== "finished");
     if (!running.length) break;
     await Promise.allSettled(running.map(a => a.finished));
   }

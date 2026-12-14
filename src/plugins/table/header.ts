@@ -36,14 +36,13 @@ const setAttr = (el: HTMLElement, name: string, val?: string | null | false): vo
 
 export const createTableHeader = <T extends VListItem = VListItem>(
   root: HTMLElement,
-  viewport: HTMLElement,
   headerHeight: number,
   classPrefix: string,
   onResize: (columnIndex: number, newWidth: number) => void,
   onSort?: (event: ColumnSortEvent) => void,
   onClick?: (event: ColumnClickEvent) => void,
   multiSort: boolean = false,
-): TableHeader<T> & { syncScroll: (scrollLeft: number) => void } => {
+): TableHeader<T> => {
   const rowgroup = document.createElement("div");
   rowgroup.setAttribute("role", "rowgroup");
 
@@ -59,11 +58,8 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   element.appendChild(scrollContainer);
 
   rowgroup.appendChild(element);
-  // Above the viewport, so the vertical bar starts below the header. The
-  // strip inside follows the viewport's horizontal scroll (a scroll timeline
-  // where the engine has one, syncScroll otherwise).
-  rowgroup.className = `${classPrefix}-table-header-rowgroup`;
-  root.insertBefore(rowgroup, viewport);
+  root.insertBefore(rowgroup, root.firstChild);
+  root.style.setProperty("--vlist-table-header-height", `${headerHeight}px`);
 
   const cells = scrollContainer.children as unknown as ArrayLike<
     HTMLElement & { _sort?: HTMLElement }
@@ -215,10 +211,7 @@ export const createTableHeader = <T extends VListItem = VListItem>(
   };
 
   const syncScroll = (scrollLeft: number): void => {
-    // One variable drives the strip and the header pins (the stylesheet).
-    // Zero removes it, so unpinning a page table does not keep the last offset.
-    if (scrollLeft === 0) root.style.removeProperty("--vlist-table-x");
-    else root.style.setProperty("--vlist-table-x", `${scrollLeft}px`);
+    scrollContainer.style.transform = `translateX(${-scrollLeft}px)`;
   };
 
   const onPointerDown = (e: PointerEvent): void => {
@@ -392,6 +385,7 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     element.removeEventListener("click", onCellClick);
     element.removeEventListener("keydown", onKeyDown);
     element.removeEventListener("focusin", onFocusIn);
+    root.style.removeProperty("--vlist-table-header-height");
     liveRegion = null;
     rowgroup.remove();
     currentSorts = [];
@@ -407,5 +401,5 @@ export const createTableHeader = <T extends VListItem = VListItem>(
     hide,
     destroy,
     syncScroll,
-  };
+  } as TableHeader<T> & { syncScroll: (scrollLeft: number) => void };
 };

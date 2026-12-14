@@ -20,7 +20,6 @@ import type { SizeCache } from "../../core/sizes";
 import { createTableLayout } from "./layout";
 import { createTableHeader, toSorts } from "./header";
 import { createTableRenderer, type TableRendererInstance } from "./renderer";
-import { syncTableScrollRange, tableScrollTimeline } from "./timeline";
 
 import type {
   TableConfig,
@@ -132,7 +131,7 @@ export function table<T extends VListItem = VListItem>(
   }
 
   let tableLayout: TableLayout<T> | null = null;
-  let tableHeader: (TableHeader<T> & { syncScroll: (scrollLeft: number) => void }) | null = null;
+  let tableHeader: (TableHeader<T> & { syncScroll?: (scrollLeft: number) => void }) | null = null;
   let tableRenderer: TableRendererInstance<T> | null = null;
   // A replacement list can install this same plugin before the old list is
   // destroyed. Only the install that still owns the header and renderer may clear them.
@@ -215,21 +214,15 @@ export function table<T extends VListItem = VListItem>(
     const layoutPending = storedCtx.hooks.get("_groupsLayoutPending") as (() => boolean) | undefined;
     if (layoutPending?.()) return;
 
-    // Update aria-rowcount when item count changes (+1 for header row).
-    // Rows arriving are not a resize, and on a pinned page table the range
-    // read during setup still sees an empty scrollWidth. The rows rendered
-    // below are what widen it, so the range is read again after them.
+    // Update aria-rowcount when item count changes (+1 for header row)
     const ariaRowCount = totalItems + 1;
-    let rangeStale = false;
     if (ariaRowCount !== lastAriaRowCount) {
       lastAriaRowCount = ariaRowCount;
       storedCtx.dom.root.setAttribute("aria-rowcount", `${ariaRowCount}`);
-      rangeStale = true;
     }
 
     if (totalItems === 0) {
       tableRenderer.clear();
-      if (rangeStale) syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
       return;
     }
 
@@ -323,8 +316,6 @@ export function table<T extends VListItem = VListItem>(
       lastContentTotalSize = totalSize;
       storedCtx.render.contentSize(totalSize);
     }
-
-    if (rangeStale) syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
   }
 
   function tableForceRender(): void {
@@ -348,15 +339,10 @@ export function table<T extends VListItem = VListItem>(
     tableHeader?.update(tableLayout);
     tableRenderer?.updateColumnLayout(tableLayout);
     storedCtx.dom.content.style.minWidth = `${tableLayout.totalWidth}px`;
-    syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
   }
 
   function resizeColumns(width: number): void {
     if (!tableLayout || !storedCtx) return;
-    // A classic vertical bar appearing changes clientWidth by the gutter
-    // without a column-width change. The scroll range has to see that even
-    // when the width guard below skips resolve().
-    syncTableScrollRange(storedCtx.dom.root, storedCtx.dom.viewport);
     // Core runs the resize hooks when either viewport axis changes. A
     // height-only change is what a horizontal scrollbar appearing or
     // disappearing produces on a classic-scrollbar platform; the column
@@ -375,18 +361,12 @@ export function table<T extends VListItem = VListItem>(
   // Plugin
   // =========================================================================
 
-  // The header row's height: the explicit headerHeight, else the row height,
-  // else 40. The row sits above the viewport, so this is only the header's
-  // own height. Rows start at the caller's padding.
-  const headerHeightValue = config.headerHeight ??
-    (typeof config.rowHeight === "number" ? config.rowHeight : 40);
-
   const plugin: VListPlugin<T, TableMethods<T>> = {
     name: "table",
     priority: 10,
     // autosize measures items, then this plugin's setConfig(rowHeight)
-    // replaces that size function (priority 10, after autosize's 5). A row's
-    // cells are laid out by the table, so the measurement is 0 and the rows
+    // replaces that size function (priority 10, after autosize's 5). The
+    // cells are position:absolute, so the measurement is 0 and the rows
     // never grow.
     conflicts: ["grid", "masonry", "autosize"],
 
@@ -424,7 +404,8 @@ export function table<T extends VListItem = VListItem>(
       const rowBorders = config.rowBorders ?? true;
       const rowHeight = config.rowHeight;
 
-      const headerHeight = headerHeightValue;
+      const headerHeight = config.headerHeight ??
+        (typeof rowHeight === "number" ? rowHeight : 40);
 
       // ── Sort state ──────────────────────────────────────────────
       let sorts = toSorts(config.sort);
@@ -520,7 +501,6 @@ export function table<T extends VListItem = VListItem>(
       // ── Create table header ─────────────────────────────────────
       tableHeader = createTableHeader<T>(
         dom.root,
-        dom.viewport,
         headerHeight,
         classPrefix,
         onColumnResize,
@@ -528,31 +508,30 @@ export function table<T extends VListItem = VListItem>(
         onColumnClick,
         config.multiSort ?? Array.isArray(config.sort),
       );
-      // The row group's sticky top reads --vlist-page-pad, so page mode moves
-      // the band the header follows without the table knowing about page().
-      dom.root.style.setProperty("--vlist-table-header-height", `${headerHeight}px`);
+      // page() scrolls the window, so the column header sticks under the
+      // caller's band instead of leaving with the document.
+      if (dom.root.classList.contains(`${classPrefix}--page`)) {
+        const headerEl = tableHeader.element;
+        const pad = parseFloat(dom.root.style.getPropertyValue("--vlist-page-pad")) || 0;
+        headerEl.style.position = "sticky";
+        headerEl.style.top = `${pad}px`;
+        headerEl.style.zIndex = "6";
+        // The header sits in a row group only as tall as itself. Sticky
+        // cannot leave that box, so the group has to be the window pin.
+        // The group has no other inline style: header.ts leaves it bare,
+        // and page() writes top on the header element, not the group.
+        const rowgroup = headerEl.parentElement;
+        if (rowgroup) {
+          rowgroup.style.position = "sticky";
+          rowgroup.style.zIndex = "6";
+          rowgroup.style.height = `${headerHeight}px`;
+          rowgroup.style.top = "var(--vlist-page-pad, 0px)";
+        }
+      }
 
       tableHeader.rebuild(tableLayout);
       if (sorts.length) tableHeader.updateSort(sorts);
       dom.content.style.minWidth = `${tableLayout.totalWidth}px`;
-      syncTableScrollRange(dom.root, dom.viewport);
-
-      // Horizontal scrolling does not move the vertical pipeline, so
-      // onAfterScroll never sees a sideways drag. The listener is the
-      // fallback for engines without the named scroll timeline. Where the
-      // timeline exists, the compositor moves the strip and this stays off.
-      let lastSyncedScrollLeft = NaN;
-      const syncHeaderFollow = (): void => {
-        const left = dom.viewport.scrollLeft;
-        if (left === lastSyncedScrollLeft) return;
-        lastSyncedScrollLeft = left;
-        tableHeader?.syncScroll(left);
-      };
-      const followOnScroll = !tableScrollTimeline();
-      if (followOnScroll) {
-        dom.viewport.addEventListener("scroll", syncHeaderFollow, { passive: true });
-        syncHeaderFollow();
-      }
 
       // ── Create table renderer ───────────────────────────────────
       tableRenderer = createTableRenderer<T>(
@@ -566,7 +545,6 @@ export function table<T extends VListItem = VListItem>(
         resolvedConfig.striped || undefined,
         undefined,
         scroll.getRenderOrigin,
-        () => ctx.config.startPadding,
       );
 
       // ── Wire render pipeline ────────────────────────────────────
@@ -577,6 +555,19 @@ export function table<T extends VListItem = VListItem>(
       ctx.hooks.method("_getRenderedElement", (layoutIndex: number): HTMLElement | null =>
         tableRenderer?.getElement(layoutIndex) ?? null,
       );
+
+      // ── Header scroll sync ──────────────────────────────────────
+      let lastSyncedScrollLeft = -1;
+
+      const syncHeaderScroll = (): void => {
+        const scrollLeft = dom.viewport.scrollLeft;
+        if (scrollLeft !== lastSyncedScrollLeft) {
+          lastSyncedScrollLeft = scrollLeft;
+          tableHeader?.syncScroll?.(scrollLeft);
+        }
+      };
+
+      dom.viewport.addEventListener("scroll", syncHeaderScroll, { passive: true });
 
       // ── Public methods ──────────────────────────────────────────
 
@@ -678,10 +669,7 @@ export function table<T extends VListItem = VListItem>(
       ctx.hooks.onDestroy((): void => {
         installs = Math.max(0, installs - 1);
         offResize();
-        if (followOnScroll) dom.viewport.removeEventListener("scroll", syncHeaderFollow);
-        dom.root.style.removeProperty("--vlist-table-x");
-        dom.root.style.removeProperty("--vlist-table-max-x");
-        dom.root.style.removeProperty("--vlist-table-gutter");
+        dom.viewport.removeEventListener("scroll", syncHeaderScroll);
         localHeader?.destroy();
         if (tableHeader === localHeader) tableHeader = null;
         localRenderer?.destroy();
@@ -708,6 +696,10 @@ export function table<T extends VListItem = VListItem>(
 
     hooks: {
       onResize: resizeColumns,
+
+      onAfterScroll(): void {
+        if (storedCtx) tableHeader?.syncScroll?.(storedCtx.dom.viewport.scrollLeft);
+      },
     },
 
     destroy(): void {

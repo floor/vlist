@@ -11,6 +11,15 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+The table is back to its 3.9.0 behaviour: a dragged column keeps every cell under its header.
+
+Who is affected: every list using `table()` with `columnReorder()`, which misplaced body cells after a drag since 3.9.1. Also: a right-pinned column in synthetic scroll mode with classic scrollbars, 15 px off in 3.11.0. The #550 header-lag fix goes with the restore. Sizes: `table()` goes from 17,250 to 17,137 bytes gzipped, with `columnPin()` from 19,232 to 19,145 and with `columnReorder()` from 19,544 to 19,456; the base stays at 10,677 bytes.
+
+### Fixed
+
+- Restored the `table()` plugin and `vlist-table.css` to their v3.9.0 implementation by reverting #577 and #561. This fixes column reorder (`columnReorder()`), which had misaligned body cells and pushed trailing columns out of view since 3.9.1 (affecting 3.9.1, 3.10.0, and 3.11.0), and restores the v3.9.0 scrollbar, column borders, and header layout as they were.
+- Tradeoff: the #550 header-lag fix is reverted along with #561 and #577, so the column header can trail a fast sideways scroll by a frame again on a slow machine. Everything outside the table from 3.10.0 and 3.11.0 (carousel, `vlist/svelte/attach`) stays as shipped.
+
 ## [3.11.0] - 2026-12-13
 
 A table looks and scrolls as it did before 3.9.1: the vertical scrollbar starts below the header, a column's line runs the full height of its row, and the header keeps up with a sideways scroll, now moved by the browser's compositor where it can be. Svelte 5 gets an attachment next to the action.

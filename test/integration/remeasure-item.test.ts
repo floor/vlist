@@ -610,10 +610,6 @@ describe("remeasureItem — scroll limits", () => {
 
 type SizePairing = "core" | "table" | "groups" | "table + groups";
 
-// The header row sits above the viewport, so a row's painted offset is the
-// engine offset.
-const headerInset = (_pairing: string): number => 0;
-
 function buildPairing(
   pairing: SizePairing,
   extra: VListPlugin<TestItem>[] = [],
@@ -690,7 +686,7 @@ for (const pairing of ["core", "table", "groups", "table + groups"] as const) {
       expect(target).not.toBeNull();
       const numbers = target.style.transform.match(/-?\d+(?:\.\d+)?px/g)!;
       const offset = parseFloat(numbers[target.style.transform.startsWith("translate3d") ? 1 : 0]!);
-      expect(f.list.getScrollPosition() + headerInset(pairing)).toBeCloseTo(offset, 5);
+      expect(f.list.getScrollPosition()).toBeCloseTo(offset, 5);
     } finally {
       f.dispose();
       clock.restore();
@@ -796,7 +792,7 @@ for (const pairing of ["core", "table", "groups", "table + groups"] as const) {
       const offset = parseFloat(
         numbers[el.style.transform.startsWith("translate3d") ? 1 : 0]!,
       );
-      expect(dest.list.getScrollPosition() + headerInset(pairing)).toBe(offset);
+      expect(dest.list.getScrollPosition()).toBe(offset);
     } finally { dest.dispose(); }
   });
 }

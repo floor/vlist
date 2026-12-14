@@ -476,49 +476,90 @@ describe("table — column events", () => {
 // 3. Header Scroll Sync
 // =============================================================================
 
-describe("table — header sits above the viewport", () => {
-  it("puts the header row group before the viewport", () => {
+describe("table — header scroll sync", () => {
+  it("header scrollLeft follows viewport scrollLeft on scroll", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTrackingMockContext();
 
     plugin.setup!(ctx);
 
-    const header = dom.root.querySelector(".vlist-table-header") as HTMLElement;
-    expect(header).not.toBeNull();
-    expect(header.closest(".vlist-viewport")).toBeNull();
-    const rowgroup = header.parentElement as HTMLElement;
-    expect(rowgroup.classList.contains("vlist-table-header-rowgroup")).toBe(true);
-    expect(dom.viewport.previousElementSibling).toBe(rowgroup);
+    // Simulate horizontal scroll on viewport
+    Object.defineProperty(dom.viewport, "scrollLeft", {
+      value: 100,
+      configurable: true,
+    });
+
+    // Trigger onAfterScroll hook
+    plugin.hooks?.onAfterScroll?.(0, 0);
+
+    // The header scroll container uses translateX to sync
+    const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
+    expect(scrollContainer).not.toBeNull();
+    expect(scrollContainer.style.transform).toBe("translateX(-100px)");
 
     cleanup();
   });
 
-  it("follows scrollLeft on the fallback path", () => {
+  it("header stays synced after multiple scroll events", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, cleanup } = createTrackingMockContext();
 
     plugin.setup!(ctx);
 
     const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
-    Object.defineProperty(dom.viewport, "scrollLeft", { value: 120, configurable: true, writable: true });
-    dom.viewport.dispatchEvent(new Event("scroll"));
 
-    const follow = dom.root.style.getPropertyValue("--vlist-table-x");
-    expect(follow === "" || follow === "120px").toBe(true);
-    expect(scrollContainer.style.transform).toBe("");
+    // First scroll
+    Object.defineProperty(dom.viewport, "scrollLeft", {
+      value: 50,
+      configurable: true,
+    });
+    plugin.hooks?.onAfterScroll?.(0, 0);
+    expect(scrollContainer.style.transform).toBe("translateX(-50px)");
+
+    // Second scroll
+    Object.defineProperty(dom.viewport, "scrollLeft", {
+      value: 200,
+      configurable: true,
+    });
+    plugin.hooks?.onAfterScroll?.(0, 0);
+    expect(scrollContainer.style.transform).toBe("translateX(-200px)");
+
+    // Scroll back to 0
+    Object.defineProperty(dom.viewport, "scrollLeft", {
+      value: 0,
+      configurable: true,
+    });
+    plugin.hooks?.onAfterScroll?.(0, 0);
+    expect(scrollContainer.style.transform).toBe("translateX(0px)");
 
     cleanup();
   });
 
-  it("removes the header with the plugin on destroy", () => {
+  it("header sync stops after destroy", () => {
     const plugin = table({ columns: testColumns, rowHeight: 40 });
     const { ctx, dom, destroyHandlers, cleanup } = createTrackingMockContext();
 
     plugin.setup!(ctx);
 
-    for (const handler of destroyHandlers) handler();
+    // Sync works before destroy
+    Object.defineProperty(dom.viewport, "scrollLeft", {
+      value: 75,
+      configurable: true,
+    });
+    plugin.hooks?.onAfterScroll?.(0, 0);
 
-    expect(dom.root.querySelector(".vlist-table-header-scroll")).toBeNull();
+    const scrollContainer = dom.root.querySelector(".vlist-table-header-scroll") as HTMLElement;
+    expect(scrollContainer.style.transform).toBe("translateX(-75px)");
+
+    // Run destroy handlers
+    for (const handler of destroyHandlers) {
+      handler();
+    }
+
+    // After destroy, the header is removed from DOM
+    const scrollContainerAfter = dom.root.querySelector(".vlist-table-header-scroll");
+    expect(scrollContainerAfter).toBeNull();
+
     cleanup();
   });
 });
