@@ -2,7 +2,7 @@
 
 The virtual list library for every framework. Ultra efficient, batteries-included, and accessible with composable plugins.
 
-**v3.11.0** — `scroll.mode` on the one `vlist` entry: the default, `"auto"`, scrolls natively and hands a list past the browser's size limit to synthetic input, which draws its own scrollbar. Vue, Svelte, Solid and React entries in the package itself (`vlist/vue`, `vlist/svelte`, `vlist/solid`, `vlist/react`), feature-first and tree-shaken like the vanilla builder; the separate adapter packages are deprecated. See the [changelog](https://github.com/floor/vlist/blob/main/CHANGELOG.md).
+**v3.11.1** — `scroll.mode` on the one `vlist` entry: the default, `"auto"`, scrolls natively and hands a list past the browser's size limit to synthetic input, which draws its own scrollbar. Vue, Svelte, Solid and React entries in the package itself (`vlist/vue`, `vlist/svelte`, `vlist/solid`, `vlist/react`), feature-first and tree-shaken like the vanilla builder; the separate adapter packages are deprecated. See the [changelog](https://github.com/floor/vlist/blob/main/CHANGELOG.md).
 
 [![npm version](https://img.shields.io/npm/v/vlist.svg)](https://www.npmjs.com/package/vlist)
 [![bundle size](https://img.shields.io/bundlephobia/minzip/vlist)](https://bundlephobia.com/package/vlist)
@@ -145,11 +145,11 @@ The touch-only `.vlist-item--touch-sort` class suppresses selection and callouts
 | `transition()` | 33.9 KB | 12.4 KB |
 | `autosize()` | 33.1 KB | 12.5 KB |
 | `grid()` | 35.2 KB | 13.2 KB |
-| `table()` | 46.0 KB | 16.8 KB |
-| `table()` + `columnPin()` | 52.0 KB | 18.8 KB |
-| `table()` + `columnReorder()` | 53.1 KB | 19.1 KB |
-| `table()` + `rowAttributes()` | 47.2 KB | 17.3 KB |
-| `table()` + `cellAttributes()` | 47.9 KB | 17.5 KB |
+| `table()` | 45.6 KB | 16.7 KB |
+| `table()` + `columnPin()` | 51.8 KB | 18.7 KB |
+| `table()` + `columnReorder()` | 52.6 KB | 19.0 KB |
+| `table()` + `rowAttributes()` | 46.7 KB | 17.2 KB |
+| `table()` + `cellAttributes()` | 47.5 KB | 17.4 KB |
 | `masonry()` | 39.9 KB | 15.0 KB |
 | `tree()` | 43.5 KB | 15.8 KB |
 | `search()` | 37.2 KB | 14.3 KB |
