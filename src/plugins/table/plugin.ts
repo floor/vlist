@@ -540,7 +540,7 @@ export function table<T extends VListItem = VListItem>(
         tableLayout,
         config.columns,
         classPrefix,
-        classPrefix,
+        resolvedConfig.idPrefix,
         () => engineState.totalItems,
         resolvedConfig.striped || undefined,
         undefined,

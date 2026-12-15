@@ -78,6 +78,7 @@ export function grid<T extends VListItem = VListItem>(
   let getItem: (index: number) => T | undefined;
   let isX: boolean;
   let classPrefix: string;
+  let itemIdPrefix: string;
   let overscan: number;
   let resolveItemState: (() => ItemStateFn | null) | null = null;
 
@@ -287,7 +288,7 @@ export function grid<T extends VListItem = VListItem>(
         // reached a grid row: they carried no role at all.
         el.setAttribute("role", interactive ? "option" : "listitem");
         if (interactive) {
-          el.id = `${classPrefix}-item-${i}`;
+          el.id = itemIdPrefix + i;
           el.setAttribute("aria-posinset", String(i + 1));
           el.setAttribute("aria-setsize", String(engineState.totalItems));
         }
@@ -398,6 +399,7 @@ export function grid<T extends VListItem = VListItem>(
       template = ctx.template;
       isX = ctx.config.axis.primary === "x";
       classPrefix = ctx.config.classPrefix;
+      itemIdPrefix = `${ctx.config.idPrefix}-item-`;
       overscan = ctx.config.overscan;
       getItem = ctx.items.at.bind(ctx);
       resolveItemState = () => ctx.render.getStateFn();

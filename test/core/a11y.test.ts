@@ -74,7 +74,7 @@ describe("baseline a11y — keyboard navigation", () => {
     fireKey(content, "ArrowDown");
     await flush();
 
-    expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-0");
+    expect(content.getAttribute("aria-activedescendant")).toMatch(/^vlist-\d+-item-0$/);
     expect(focusEvents.length).toBe(1);
     expect(focusEvents[0]!.index).toBe(0);
     expect(focusEvents[0]!.id).toBe(1); // items are id=1..N (createTestItems startId=1)
@@ -96,7 +96,7 @@ describe("baseline a11y — keyboard navigation", () => {
     fireKey(content, "ArrowUp");   // → 0
     await flush();
 
-    expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-0");
+    expect(content.getAttribute("aria-activedescendant")).toMatch(/^vlist-\d+-item-0$/);
     expect(focusEvents.length).toBe(3);
     expect(focusEvents[2]!.index).toBe(0);
 
@@ -118,7 +118,7 @@ describe("baseline a11y — keyboard navigation", () => {
     fireKey(content, "Home");      // → 0
     await flush();
 
-    expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-0");
+    expect(content.getAttribute("aria-activedescendant")).toMatch(/^vlist-\d+-item-0$/);
     const lastFocus = focusEvents[focusEvents.length - 1]!;
     expect(lastFocus.index).toBe(0);
 
@@ -137,7 +137,7 @@ describe("baseline a11y — keyboard navigation", () => {
     fireKey(content, "End");
     await flush();
 
-    expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-19");
+    expect(content.getAttribute("aria-activedescendant")).toMatch(/^vlist-\d+-item-19$/);
     const lastFocus = focusEvents[focusEvents.length - 1]!;
     expect(lastFocus.index).toBe(19);
 
@@ -372,7 +372,7 @@ describe("baseline a11y — group header skipping", () => {
 
     expect(focusEvents.length).toBe(1);
     expect(focusEvents[0]!.index).toBe(1);
-    expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-1");
+    expect(content.getAttribute("aria-activedescendant")).toMatch(/^vlist-\d+-item-1$/);
 
     vlist.destroy();
     container.remove();

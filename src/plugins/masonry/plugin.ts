@@ -486,7 +486,7 @@ export function masonry<T extends VListItem = VListItem>(
         classPrefix,
         isX,
         () => engineState.totalItems,
-        classPrefix,
+        ctx.config.idPrefix,
         undefined,
         resolveInteractive,
         scroll.getRenderOrigin,

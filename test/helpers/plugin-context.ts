@@ -147,6 +147,7 @@ export function createPluginMockContext<T extends VListItem>(
     overscan: options?.overscan ?? 2,
     reverse: options?.reverse ?? false,
     classPrefix,
+    idPrefix: classPrefix,
     mainAxisPadding: isX ? padLeft + padRight : padTop + padBottom,
     crossAxisPadding: isX ? padTop + padBottom : padLeft + padRight,
     startPadding: isX ? padLeft : padTop,

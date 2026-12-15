@@ -502,7 +502,7 @@ describe("tree — the focus ring without a selection plugin", () => {
     const { list, container, content } = await makeTree(scope, nodes(), {}, (item) => item.name);
     press(content, "ArrowDown");
     expect(focusedText(container)).toBe("alpha");
-    expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-0");
+    expect(content.getAttribute("aria-activedescendant")).toMatch(/^vlist-\d+-item-0$/);
 
     // Focus moving between two nodes of the same list is not a departure.
     list.element.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: content }));

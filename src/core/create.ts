@@ -82,6 +82,9 @@ function resolveAxis<T extends VListItem>(
   return { primary };
 }
 
+/** Monotonic per-instance suffix so row ids stay unique across lists on one page. */
+let nextInstanceId = 0;
+
 function resolveConfig<T extends VListItem>(
   raw: CreateVListConfig<T>,
   plugins: readonly VListPlugin<T>[],
@@ -90,12 +93,14 @@ function resolveConfig<T extends VListItem>(
   const axis = resolveAxis(raw.orientation, plugins);
   const isX = axis.primary === "x";
   const pad = resolvePadding(raw.padding);
+  const classPrefix = raw.classPrefix ?? CLASS_PREFIX;
   return {
     axis,
     hasCrossAxis: axis.cross !== undefined,
     overscan: raw.overscan ?? OVERSCAN,
     reverse: raw.reverse ?? false,
-    classPrefix: raw.classPrefix ?? CLASS_PREFIX,
+    classPrefix,
+    idPrefix: `${classPrefix}-${++nextInstanceId}`,
     mainAxisPadding: mainAxisPaddingFrom(pad, isX),
     crossAxisPadding: crossAxisPaddingFrom(pad, isX),
     startPadding: isX ? pad.left : pad.top,
@@ -258,12 +263,13 @@ export function createCore<T extends VListItem = VListItem>(
     : sizeSpec;
   const minItemSize = typeof sizeSpec === "number" ? sizeSpec : 20;
   const totalItems = rawConfig.items?.length ?? 0;
-  const oddClass = config.striped ? `${config.classPrefix}-item--odd` : "";
+  const cp = config.classPrefix;
+  const oddClass = config.striped ? `${cp}-item--odd` : "";
   const emitter: Emitter<VListEvents<T>> = createEmitter<VListEvents<T>>();
   const rc = createRenderConfig(
-    config.classPrefix, isX,
+    cp, isX,
     config.startPadding, config.crossPadStart, config.crossPadEnd,
-    oddClass, gap, emitter as unknown as Emitter<VListEvents>,
+    oddClass, gap, emitter as unknown as Emitter<VListEvents>, config.idPrefix,
   );
 
   // ── Sort and validate plugins ───────────────────────────────────
@@ -277,23 +283,23 @@ export function createCore<T extends VListItem = VListItem>(
   // ── Create core components ──────────────────────────────────────
 
   const container = resolveContainer(rawConfig.container);
-  const dom = createDOMStructure(container, config.classPrefix, isX, rawConfig.ariaLabel);
+  const dom = createDOMStructure(container, cp, isX, rawConfig.ariaLabel);
 
   // ── Scroll config: scrollbar & gutter CSS classes ──────────────
 
   const scrollbarMode = rawConfig.scroll?.scrollbar;
   if (scrollbarMode === "none") {
-    dom.viewport.classList.add(`${config.classPrefix}-viewport--no-scrollbar`);
+    dom.viewport.classList.add(`${cp}-viewport--no-scrollbar`);
   }
   if (rawConfig.scroll?.gutter === "stable") {
-    dom.viewport.classList.add(`${config.classPrefix}-viewport--gutter-stable`);
+    dom.viewport.classList.add(`${cp}-viewport--gutter-stable`);
   }
 
   // Padding is handled via transform offsets (main axis) and inline
   // left/right or top/bottom (cross axis) in the pipeline, since items
   // are position:absolute and CSS padding on the container has no effect.
   const sizeCache: SizeCache = createSizeCache(gappedSizeSpec, totalItems, gap);
-  const pool = createPool(config.classPrefix);
+  const pool = createPool(cp);
 
   // ── Initialize engine state ─────────────────────────────────────
 
@@ -855,7 +861,7 @@ export function createCore<T extends VListItem = VListItem>(
       idleTimeout,
       ...(scrollTarget ? { scrollTarget } : {}),
       mainAxisPadding: config.mainAxisPadding,
-      ...(wrapConfig ? { wrap: wrapConfig, rendered, classPrefix: config.classPrefix, oddClass, onFold(shift: number) {
+      ...(wrapConfig ? { wrap: wrapConfig, rendered, classPrefix: config.idPrefix, oddClass, onFold(shift: number) {
         const tracker = velocityTracker as { _lp?: number };
         if (tracker._lp !== undefined) tracker._lp -= shift;
         lastEventScrollPos -= shift;
