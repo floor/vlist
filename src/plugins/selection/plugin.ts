@@ -477,8 +477,7 @@ export function selection<T extends VListItem = VListItem>(
       };
 
       onCommitFn = (): void => {
-        if (!activeId || state.focusedIndex < 0) return;
-        activeAttached = syncActiveDescendant(dom, activeId, state.focusedIndex, activeAttached);
+        if (activeId) activeAttached = syncActiveDescendant(dom, activeId, activeAttached);
       };
 
       const restoringFocus = retainFocus(ctx, (): void => {

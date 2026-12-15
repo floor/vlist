@@ -9,13 +9,11 @@ import type { PluginContext } from "../../core/types";
 export function syncActiveDescendant(
   dom: PluginContext["dom"],
   id: string,
-  layoutIndex: number,
   attached: boolean,
 ): boolean {
-  const el = dom.renderedElement(layoutIndex);
-  const hit = el?.isConnected ? el : (dom.root.getRootNode() as Document | ShadowRoot).getElementById?.(id);
+  const hit = (dom.root.getRootNode() as Document | ShadowRoot).getElementById?.(id);
   if (hit && dom.content.contains(hit)) {
-    if (!attached) dom.content.setAttribute("aria-activedescendant", hit.id || id);
+    if (!attached) dom.content.setAttribute("aria-activedescendant", id);
     return true;
   }
   if (attached) dom.content.removeAttribute("aria-activedescendant");

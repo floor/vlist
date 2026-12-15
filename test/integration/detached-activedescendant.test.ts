@@ -15,6 +15,7 @@ import { a11y } from "../../src/plugins/a11y";
 import { selection } from "../../src/plugins/selection";
 import { grid } from "../../src/plugins/grid";
 import { groups } from "../../src/plugins/groups";
+import { syncActiveDescendant } from "../../src/plugins/a11y/focus";
 
 beforeAll(() => setupDOM());
 afterAll(() => teardownDOM());
@@ -182,6 +183,38 @@ describe("aria-activedescendant never names an absent row", () => {
     } finally {
       list.destroy();
       container.remove();
+    }
+  });
+
+  it("syncActiveDescendant clears aria-activedescendant when the connected element at layoutIndex has a different or empty id (group header / post-fold row)", () => {
+    const root = document.createElement("div");
+    const content = document.createElement("div");
+    const headerOrFolded = document.createElement("div");
+    content.appendChild(headerOrFolded);
+    root.appendChild(content);
+    document.body.appendChild(root);
+    try {
+      const dom = {
+        root,
+        viewport: root,
+        content,
+        liveRegion: root,
+        renderedElement: () => headerOrFolded,
+        enableListbox() {},
+      };
+
+      // Case 1: group header at layoutIndex has empty id
+      content.setAttribute("aria-activedescendant", "vlist-1-item-2");
+      expect(syncActiveDescendant(dom, "vlist-1-item-2", true)).toBe(false);
+      expect(content.getAttribute("aria-activedescendant")).toBeNull();
+
+      // Case 2: post-fold row at layoutIndex has a different id
+      headerOrFolded.id = "vlist-1-item-12";
+      content.setAttribute("aria-activedescendant", "vlist-1-item-2");
+      expect(syncActiveDescendant(dom, "vlist-1-item-2", true)).toBe(false);
+      expect(content.getAttribute("aria-activedescendant")).toBeNull();
+    } finally {
+      root.remove();
     }
   });
 });

@@ -27,14 +27,16 @@ export function a11y<T extends VListItem = VListItem>(
   config?: A11yPluginConfig,
 ): VListPlugin<T> {
   const keyboard = config?.keyboard ?? true;
-  let onCommitFn: (() => void) | null = null;
+  let activeDom: PluginContext<T>["dom"] | null = null;
+  let activeId = "";
+  let activeAttached = false;
   return {
     name: "a11y",
     priority: 55,
 
     hooks: {
       onCommit(): void {
-        onCommitFn?.();
+        if (activeId) activeAttached = syncActiveDescendant(activeDom!, activeId, activeAttached);
       },
     },
 
@@ -42,7 +44,7 @@ export function a11y<T extends VListItem = VListItem>(
       if (ctx.render.getStateFn()) return;
 
       ctx.dom.enableListbox();
-      const dom = ctx.dom;
+      const dom = activeDom = ctx.dom;
       const config = ctx.config;
       const sizeCache = ctx.sizes.cache;
       const engineState = ctx.getState();
@@ -66,19 +68,12 @@ export function a11y<T extends VListItem = VListItem>(
       // comparing two numbers — no string built on a frame that changes
       // nothing.
       let activeLayoutIdx = -1;
-      let activeId = "";
-      let activeAttached = false;
 
       const setActive = (li: number): void => {
         activeLayoutIdx = li;
         activeAttached = li >= 0;
         if (activeAttached) dom.content.setAttribute("aria-activedescendant", activeId = itemIdPrefix + li);
         else { activeId = ""; dom.content.removeAttribute("aria-activedescendant"); }
-      };
-
-      onCommitFn = (): void => {
-        if (!activeId || activeLayoutIdx < 0) return;
-        activeAttached = syncActiveDescendant(dom, activeId, activeLayoutIdx, activeAttached);
       };
 
       // ── Index spaces ────────────────────────────────────────────
@@ -436,7 +431,7 @@ export function a11y<T extends VListItem = VListItem>(
       // ── Cleanup ─────────────────────────────────────────────────
 
       ctx.hooks.onDestroy(() => {
-        onCommitFn = null;
+        activeId = "";
         focusTarget.removeEventListener("focusin", onFocusIn);
       });
     },
