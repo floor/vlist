@@ -24,11 +24,19 @@ import { clampPageTarget } from "../../utils/grid-nav";
 // Config
 // =============================================================================
 
-export interface SelectionPluginConfig {
+export interface SelectionPluginConfig<T extends VListItem = VListItem> {
   mode?: SelectionMode;
   initial?: Array<string | number>;
   followFocus?: boolean;
   focusOnClick?: boolean;
+  /**
+   * Return true to keep this item out of selection and off the active option.
+   * `index` is the data index. Called when a click, key, or method tries to
+   * select or move onto the item, not while the list scrolls. This plugin
+   * does not set `aria-disabled`; paint that on the row in the item template.
+   * When every item returns true, nothing is selected and no option is active.
+   */
+  isDisabled?: (item: T, index: number) => boolean;
   /**
    * Whether this plugin handles arrow/Home/End/PageUp-Down/Enter/Space
    * keyboard navigation. Default true. Set false to keep click-selection and
@@ -67,12 +75,13 @@ export interface SelectionMethods<T extends VListItem = VListItem> {
 }
 
 export function selection<T extends VListItem = VListItem>(
-  config?: SelectionPluginConfig,
+  config?: SelectionPluginConfig<T>,
 ): VListPlugin<T, SelectionMethods<T>> {
   const mode: SelectionMode = config?.mode ?? "single";
   const followFocus = config?.followFocus ?? false;
   const focusOnClick = config?.focusOnClick ?? false;
   const keyboard = config?.keyboard ?? true;
+  const isDisabled = config?.isDisabled;
 
   let state: SelectionState;
   let getItems: () => readonly T[];
@@ -139,6 +148,25 @@ export function selection<T extends VListItem = VListItem>(
     return di >= 0 ? getItemByDataIndex(di) : undefined;
   };
 
+  // Data index. A header has none, and an item that has not loaded yet cannot
+  // be asked, so both stay eligible for the placeholder path.
+  const disabledAtLayout = (layoutIdx: number): boolean => {
+    if (!isDisabled) return false;
+    const di = toDataIndex(layoutIdx);
+    const item = di >= 0 ? getItemByDataIndex(di) : undefined;
+    return !!item && isDisabled(item, di);
+  };
+
+  const disabledId = (id: string | number): boolean => {
+    if (!isDisabled) return false;
+    const items = getItems();
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it && it.id === id) return isDisabled(it, i);
+    }
+    return false;
+  };
+
   /**
    * Select, or toggle, whatever a layout index stands for. A row whose item
    * has not loaded yet stands for its data-space placeholder id — the same id
@@ -147,13 +175,13 @@ export function selection<T extends VListItem = VListItem>(
    * item at all: past the data total, or with no async store.
    */
   const atLayout = (layoutIdx: number, toggle: boolean): void => {
-    const item = getDataItemAtLayout(layoutIdx);
+    const di = toDataIndex(layoutIdx);
+    const item = di >= 0 ? getItemByDataIndex(di) : undefined;
     if (item) {
       toggle ? doToggle(item.id, item) : doSelect(item.id, item);
       return;
     }
     if (!loadedItemFn) return;
-    const di = toDataIndex(layoutIdx);
     if (di < 0 || di >= getDataTotalFn()) return;
     const ph = PLACEHOLDER_ID_PREFIX + di;
     if (toggle && state.selected.has(ph)) doDeselect(ph);
@@ -198,34 +226,30 @@ export function selection<T extends VListItem = VListItem>(
   };
 
   const skipHeaders = (from: number, dir: 1 | -1, total: number): number => {
-    if (!isGHFn) return from;
+    if (!isGHFn && !isDisabled) return from;
+    const blocked = (i: number): boolean => !!isGHFn?.(i) || disabledAtLayout(i);
     let i = from;
-    while (i >= 0 && i < total) {
-      if (!isGHFn(i)) return i;
-      i += dir;
+    while (i >= 0 && i < total && blocked(i)) i += dir;
+    if (i < 0 || i >= total) {
+      i = from - dir;
+      while (i >= 0 && i < total && blocked(i)) i -= dir;
     }
-    i = from - dir;
-    while (i >= 0 && i < total) {
-      if (!isGHFn(i)) return i;
-      i -= dir;
-    }
-    return from;
+    if (i >= 0 && i < total && !blocked(i)) return i;
+    return isDisabled ? -1 : from;
   };
 
   // ── Selection mutations (keep Set + item cache in sync) ────────
 
   function doSelect(id: string | number, item?: T): void {
+    if (disabledId(id)) return;
     if (mode === "single") doClear();
     state.selected.add(id);
     if (item) selectedItemCache.set(id, item);
   }
 
   function doToggle(id: string | number, item?: T): void {
-    if (state.selected.has(id)) {
-      doDeselect(id);
-    } else {
-      doSelect(id, item);
-    }
+    if (state.selected.has(id)) doDeselect(id);
+    else doSelect(id, item);
   }
 
   function doClear(): void {
@@ -245,6 +269,7 @@ export function selection<T extends VListItem = VListItem>(
       if (isGHFn?.(i)) continue;
       const item = getDataItemAtLayout(i);
       if (item) {
+        if (disabledAtLayout(i)) continue;
         state.selected.add(item.id);
         selectedItemCache.set(item.id, item);
       } else if (loadedItemFn) {
@@ -313,8 +338,16 @@ export function selection<T extends VListItem = VListItem>(
     priority: 50,
 
     setup(ctx: PluginContext<T>): void {
-      state = createSelectionState(config?.initial);
       getItems = ctx.items.all.bind(ctx);
+      let initial = config?.initial;
+      if (initial && isDisabled) {
+        const kept: Array<string | number> = [];
+        for (let n = 0; n < initial.length; n++) {
+          if (!disabledId(initial[n]!)) kept.push(initial[n]!);
+        }
+        initial = kept;
+      }
+      state = createSelectionState(initial);
       forceRender = ctx.render.force.bind(ctx);
       emitter = ctx.emitter;
       dom = ctx.dom;
@@ -471,6 +504,7 @@ export function selection<T extends VListItem = VListItem>(
         if (t === 0) return;
         let tgt = state.focusedIndex >= 0 ? Math.min(state.focusedIndex, t - 1) : 0;
         tgt = skipHeaders(tgt, 1, t);
+        if (tgt < 0) return;
         state.focusedIndex = tgt;
         state.focusVisible = true;
         setActiveDescendant(tgt);
@@ -488,6 +522,7 @@ export function selection<T extends VListItem = VListItem>(
       ctx.hooks.onClick((event: MouseEvent): void => {
         resolveOnce(ctx);
         if (!findItemFromEvent(event)) return;
+        if (disabledAtLayout(hitIndex)) return;
 
         if (mode === "multiple" && event.shiftKey && state.focusedIndex >= 0) {
           const anchor = lastSelectedIndex >= 0 ? lastSelectedIndex : state.focusedIndex;
@@ -648,10 +683,16 @@ export function selection<T extends VListItem = VListItem>(
               break;
           }
 
-          // Skip group headers before shift-selection uses focusedIndex
-          if (state.focusedIndex !== prevFocus && isGHFn) {
-            const dir: 1 | -1 = state.focusedIndex > prevFocus ? 1 : -1;
-            state.focusedIndex = skipHeaders(state.focusedIndex, dir, total);
+          // Skip group headers before shift-selection uses focusedIndex.
+          // A disabled row is skipped the same way. When none is enabled,
+          // the active option stays on the previous enabled row, or clears.
+          if ((isDisabled && state.focusedIndex >= 0) || (state.focusedIndex !== prevFocus && isGHFn)) {
+            const dir: 1 | -1 = state.focusedIndex >= prevFocus ? 1 : -1;
+            const next = skipHeaders(state.focusedIndex, dir, total);
+            if (next < 0) {
+              state.focusedIndex = prevFocus >= 0 && !disabledAtLayout(prevFocus) ? prevFocus : -1;
+              if (state.focusedIndex < 0) state.focusVisible = false;
+            } else state.focusedIndex = next;
           }
 
           const focusMoved = state.focusedIndex !== prevFocus;
@@ -757,8 +798,16 @@ export function selection<T extends VListItem = VListItem>(
         // Using the engine total under carousel walked every lap and wrapped.
         const total = nav.total ? nav.total() : getTotalFn();
         if (total === 0) return;
+        const stuck = state.focusedIndex;
         moveFocus(state, delta, total, resolvedConfig.reverse);
-        if (isGHFn) state.focusedIndex = skipHeaders(state.focusedIndex, delta, total);
+        if (isGHFn || isDisabled) {
+          const next = skipHeaders(state.focusedIndex, delta, total);
+          if (next < 0) {
+            state.focusedIndex = stuck;
+            return;
+          }
+          state.focusedIndex = next;
+        }
         atLayout(state.focusedIndex, false);
         // Selection first so a synchronous reveal render already has the
         // new selected state. Reveal is a layout-aware operation with one

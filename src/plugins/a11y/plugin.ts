@@ -13,7 +13,7 @@ import type { VListPlugin, PluginContext } from "../../core/types";
 import { retainFocus } from "./focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
-export interface A11yPluginConfig {
+export interface A11yPluginConfig<T extends VListItem = VListItem> {
   /**
    * Whether this plugin handles arrow/Home/End/PageUp-Down/Enter/Space
    * keyboard navigation. Default true. Set false to keep click-selection,
@@ -21,12 +21,22 @@ export interface A11yPluginConfig {
    * navigation (e.g. a global, focus-independent hotkey layer).
    */
   keyboard?: boolean;
+  /**
+   * Return true to keep this item out of selection and off the active option.
+   * `index` is the data index. Same rule as `selection({ isDisabled })`:
+   * called when a click or key tries to select or move onto the item, not
+   * while the list scrolls. This plugin does not set `aria-disabled`; paint
+   * that on the row in the item template. When every item returns true,
+   * nothing is selected and no option is active.
+   */
+  isDisabled?: (item: T, index: number) => boolean;
 }
 
 export function a11y<T extends VListItem = VListItem>(
-  config?: A11yPluginConfig,
+  config?: A11yPluginConfig<T>,
 ): VListPlugin<T> {
   const keyboard = config?.keyboard ?? true;
+  const isDisabled = config?.isDisabled;
   return {
     name: "a11y",
     priority: 55,
@@ -168,6 +178,7 @@ export function a11y<T extends VListItem = VListItem>(
         for (let i = 0; i < total; i++) {
           const it = getItem(i);
           if (!it || it.id !== id) continue;
+          if (isDisabled?.(it, i)) return;
           focusIdx = i;
           if (keyboard !== "preserve") focusVis = keyboard === true;
           if (focusVis) {
@@ -194,14 +205,23 @@ export function a11y<T extends VListItem = VListItem>(
       const isHeader = (i: number): boolean =>
         !!(getItem(i) as Record<string, unknown> | undefined)?.__groupHeader;
 
+      const blocked = (i: number): boolean => {
+        if (isHeader(i)) return true;
+        if (!isDisabled) return false;
+        const it = getItem(i);
+        return !!it && isDisabled(it, i);
+      };
+
       const skip = (from: number, dir: 1 | -1, total: number): number => {
         let i = from;
-        while (i >= 0 && i < total && isHeader(i)) i += dir;
+        while (i >= 0 && i < total && blocked(i)) i += dir;
         if (i < 0 || i >= total) {
           i = from - dir;
-          while (i >= 0 && i < total && isHeader(i)) i -= dir;
+          while (i >= 0 && i < total && blocked(i)) i -= dir;
         }
-        return i >= 0 && i < total ? i : from;
+        if (i >= 0 && i < total && !blocked(i)) return i;
+        // No enabled item. Without isDisabled this is the old header fallback.
+        return isDisabled ? -1 : (i >= 0 && i < total ? i : from);
       };
 
       const scrollIntoView = (idx: number): void => {
@@ -276,9 +296,10 @@ export function a11y<T extends VListItem = VListItem>(
       };
 
       const select = (idx: number, kbd: boolean): void => {
+        const it = getItem(idx);
+        if (it && isDisabled?.(it, idx)) return;
         focusIdx = idx;
         if (kbd) focusVis = true;
-        const it = getItem(idx);
         if (it && selId === it.id) {
           selId = undefined;
           selIdx = -1;
@@ -316,6 +337,7 @@ export function a11y<T extends VListItem = VListItem>(
         if (t === 0) return;
         let tgt = focusIdx >= 0 ? Math.min(focusIdx, t - 1) : 0;
         tgt = skip(tgt, 1, t);
+        if (tgt < 0) return;
         move(tgt);
       };
 
@@ -395,7 +417,7 @@ export function a11y<T extends VListItem = VListItem>(
 
         e.preventDefault();
         n = skip(n, n >= p ? 1 : -1, total);
-        if (n !== p) move(n);
+        if (n >= 0 && n !== p) move(n);
       });
 
       // ── Click handler ───────────────────────────────────────────
@@ -418,6 +440,7 @@ export function a11y<T extends VListItem = VListItem>(
         if (idx < 0) return;
         const it = getItem(idx);
         if (!it || (it as Record<string, unknown>).__groupHeader) return;
+        if (isDisabled?.(it, idx)) return;
         select(idx, false);
       });
 
