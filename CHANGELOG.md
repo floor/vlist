@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Fixed
+
+- **a11y**: `retainFocus` now reads `activeElement` from the list's own root node (`dom.root.getRootNode()`) instead of `ownerDocument`, so focus recovery when a focused row is removed works inside open shadow roots without stealing focus moved to another element inside or outside the shadow tree.
+
 ## [3.11.1] - 2026-12-14
 
 The table is back to its 3.9.0 behaviour: a dragged column keeps every cell under its header.
