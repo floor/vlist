@@ -151,8 +151,12 @@ export function transition<T extends VListItem = VListItem>(
               }
             }
             if (domIdx >= 0 && t > 0) {
-              const cur = root.activeElement;
-              if (cur && cur !== dom.root.ownerDocument.body) return;
+              // In a shadow root, activeElement is null whenever focus is
+              // outside the tree (light DOM or another shadow host); fall back
+              // to the document so focus the user moved is not stolen back.
+              const doc = dom.root.ownerDocument;
+              const cur = root.activeElement ?? doc.activeElement;
+              if (cur && cur !== doc.body) return;
               const el = dom.renderedElement(Math.min(domIdx, t - 1));
               if (el) ((fromChild ? el.querySelector<HTMLElement>(":is(button,input,select,textarea):not(:disabled),[href],[tabindex]:not([tabindex='-1'])") : null) ?? el).focus();
             }

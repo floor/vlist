@@ -300,4 +300,61 @@ describe("transition() — focus survives removing the focused item", () => {
       container.remove();
     }
   });
+  it.serial("Shadow root: finalize() does not steal focus back when the user moved to light DOM during the animation", async () => {
+    const origAnimate = HTMLElement.prototype.animate;
+    const finishAnims: Array<() => void> = [];
+    HTMLElement.prototype.animate = function () {
+      let done!: () => void;
+      const finished = new Promise<Animation>((r) => {
+        done = () => r({} as Animation);
+        finishAnims.push(done);
+      });
+      return { playState: "running", finished, cancel() { done(); } } as unknown as Animation;
+    };
+
+    const host = document.createElement("div");
+    document.body.append(host);
+    const shadow = host.attachShadow({ mode: "open" });
+    const container = document.createElement("div");
+    container.style.width = "300px";
+    container.style.height = "300px";
+    Object.defineProperty(container, "clientWidth", { value: 300, configurable: true });
+    Object.defineProperty(container, "clientHeight", { value: 300, configurable: true });
+    shadow.append(container);
+    const outside = document.createElement("button");
+    outside.textContent = "Outside";
+    document.body.append(outside);
+
+    const list = createVList(
+      {
+        container,
+        items: makeRows(5),
+        item: { height: 40, template: (item: Row) => `<button class="del">Delete ${item.id}</button>` },
+      },
+      [transition({ remove: { duration: 200 } })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      const btn2 = content.querySelector<HTMLButtonElement>('[data-index="2"] button.del')!;
+      btn2.focus();
+      expect(shadow.activeElement).toBe(btn2);
+
+      list.removeItem(2);
+      outside.focus();
+      expect(document.activeElement).toBe(outside);
+      expect(shadow.activeElement).toBeNull();
+
+      for (const done of finishAnims) done();
+      await settle();
+
+      expect(document.activeElement).toBe(outside);
+      expect(shadow.activeElement).toBeNull();
+    } finally {
+      HTMLElement.prototype.animate = origAnimate;
+      list.destroy();
+      host.remove();
+      outside.remove();
+    }
+  });
 });
