@@ -129,13 +129,65 @@ export function transition<T extends VListItem = VListItem>(
           return clone;
         };
 
+        const captureFocus = (): ((domOnly?: boolean) => void) => {
+          const root = dom.root.getRootNode() as Document | ShadowRoot;
+          const active = root.activeElement as HTMLElement | null;
+          const row = active && active !== dom.content && dom.content.contains(active)
+            ? active.closest?.("[data-index]") as HTMLElement | null
+            : null;
+          const domIdx = row ? parseInt(row.dataset?.index ?? "-1", 10) : -1;
+          const fromChild = row !== null && active !== row;
+          const focId = (ctx.hooks.get("_getFocusedId") as (() => string | number | undefined) | undefined)?.();
+          const findIdx = (): number => {
+            if (focId === undefined) return -1;
+            // data() keeps its rows in dataManager, so ctx.items.all() is empty
+            // there; its _getIndexById is the data-space lookup. Plain lists and
+            // groups() fall back to the raw items array.
+            const indexById = ctx.hooks.get("_getIndexById") as ((id: string | number) => number) | undefined;
+            return indexById ? indexById(focId) : ctx.items.all().findIndex((it) => it.id === focId);
+          };
+          const vIdx = findIdx();
+          return (domOnly?: boolean): void => {
+            const doc = dom.root.ownerDocument;
+            // Virtual focus is data-space: _getTotal excludes group headers
+            // and data() reports the real count, while state.totalItems counts
+            // layout entries under table() (and filtered rows under search()).
+            const dataTotal = (ctx.hooks.get("_getTotal") as (() => number) | undefined)?.() ?? state.totalItems;
+            if (!domOnly && focId !== undefined) {
+              if (dataTotal <= 0) dom.content.removeAttribute("aria-activedescendant");
+              else {
+                const focusById = ctx.hooks.get("_focusById") as ((id: string | number, kb?: boolean | "preserve") => void) | undefined;
+                const cur = findIdx();
+                const at = Math.min(cur >= 0 ? cur : vIdx, dataTotal - 1);
+                // groups() in table mode re-points ctx.items.at at layout entries
+                // (headers included); everything else reads it in data space.
+                const layoutAware = !!ctx.hooks.get("_getItemAtLayout");
+                const target = cur >= 0 ? focId : ctx.items.at(layoutAware ? dataToLayout(at) : at)?.id;
+                if (focusById && target !== undefined) focusById(target, "preserve");
+              }
+            }
+            if (domIdx >= 0) {
+              // DOM focus is layout-space (data-index), and under groups()
+              // state.totalItems is the data count; the layout total counts
+              // headers too.
+              const gl = (ctx.hooks.get("getGroupLayout") as (() => { totalEntries?: number }) | undefined)?.();
+              const layoutTotal = typeof gl?.totalEntries === "number" ? gl.totalEntries : state.totalItems;
+              if (layoutTotal <= 0) return;
+              // In a shadow root, activeElement is null whenever focus is
+              // outside the tree (light DOM or another shadow host); fall back
+              // to the document so focus the user moved is not stolen back.
+              const cur = root.activeElement ?? doc.activeElement;
+              if (cur && cur !== doc.body) return;
+              const el = dom.renderedElement(Math.min(domIdx, layoutTotal - 1));
+              if (el) ((fromChild ? el.querySelector<HTMLElement>(":is(button,input,select,textarea):not(:disabled),[href],[tabindex]:not([tabindex='-1'])") : null) ?? el).focus();
+            }
+          };
+        };
+
         const removeItem = (id: string | number): boolean => {
           if (removePending) removePending();
 
-          const active = typeof document !== "undefined" ? document.activeElement : null;
-          const focIdx = active && dom.content.contains(active)
-            ? parseInt((active as HTMLElement).dataset?.index ?? "-1", 10)
-            : -1;
+          const restoreFocus = captureFocus();
 
           const found = findById(id);
           const layoutIndex = found.layoutIndex;
@@ -150,10 +202,7 @@ export function transition<T extends VListItem = VListItem>(
             ctx.render.force();
             commitStyles();
             emitter.emit("data:change", { type: "remove", id });
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
+            restoreFocus();
             emitter.emit("remove:end", { id });
             return true;
           }
@@ -170,6 +219,7 @@ export function transition<T extends VListItem = VListItem>(
           ctx.render.force();
           commitStyles();
           emitter.emit("data:change", { type: "remove", id });
+          restoreFocus();
 
           const scrollDelta = oldScroll - scroll.getPixelEquivalent();
 
@@ -215,10 +265,7 @@ export function transition<T extends VListItem = VListItem>(
             for (const a of animations) {
               if (a.playState !== "finished") a.cancel();
             }
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
+            restoreFocus(true);
             emitter.emit("remove:end", { id });
           };
 
@@ -238,10 +285,7 @@ export function transition<T extends VListItem = VListItem>(
           if (removePending) removePending();
           if (addPending) addPending();
 
-          const active = typeof document !== "undefined" ? document.activeElement : null;
-          const focIdx = active && dom.content.contains(active)
-            ? parseInt((active as HTMLElement).dataset?.index ?? "-1", 10)
-            : -1;
+          const restoreFocus = captureFocus();
 
           const targets: Array<{
             id: string | number;
@@ -303,12 +347,9 @@ export function transition<T extends VListItem = VListItem>(
           for (const rid of removedIds) {
             emitter.emit("data:change", { type: "remove", id: rid });
           }
+          restoreFocus();
 
           if (clones.length === 0) {
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
             for (const rid of removedIds) emitter.emit("remove:end", { id: rid });
             return removedIds.length;
           }
@@ -362,10 +403,7 @@ export function transition<T extends VListItem = VListItem>(
             for (const a of animations) {
               if (a.playState !== "finished") a.cancel();
             }
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
+            restoreFocus(true);
             for (const rid of removedIds) emitter.emit("remove:end", { id: rid });
           };
 
