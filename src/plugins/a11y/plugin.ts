@@ -221,12 +221,14 @@ export function a11y<T extends VListItem = VListItem>(
         return !!it && isDisabled(it, i);
       };
 
-      const skip = (from: number, dir: 1 | -1, total: number): number => {
+      const skip = (from: number, step: number, total: number): number => {
+        // A grid row is `nav.ud` items. Walking by 1 leaves the column.
+        const d = step || 1;
         let i = from;
-        while (i >= 0 && i < total && blocked(i)) i += dir;
+        while (i >= 0 && i < total && blocked(i)) i += d;
         if (i < 0 || i >= total) {
-          i = from - dir;
-          while (i >= 0 && i < total && blocked(i)) i -= dir;
+          i = from - d;
+          while (i >= 0 && i < total && blocked(i)) i -= d;
         }
         if (i >= 0 && i < total && !blocked(i)) return i;
         // Out of range. Without isDisabled this is the old header fallback.
@@ -423,7 +425,31 @@ export function a11y<T extends VListItem = VListItem>(
         else if (n >= total) n = total - 1;
 
         e.preventDefault();
-        n = skip(n, n >= p ? 1 : -1, total);
+        const forward = n >= p ? 1 : -1;
+        let step = forward;
+        if (isDisabled) {
+          if (nav.navigate) {
+            const stepKey = e.key === "PageDown" ? "ArrowDown" : e.key === "PageUp" ? "ArrowUp" : e.key;
+            let guard = total;
+            while (guard-- > 0 && blocked(n)) {
+              const nxt = nav.navigate(n, stepKey, total);
+              const clamped = nxt < 0 ? 0 : nxt >= total ? total - 1 : nxt;
+              if (clamped === n) {
+                step = stepKey === "ArrowUp" || stepKey === "ArrowLeft" || stepKey === "Home" ? -1 : 1;
+                break;
+              }
+              n = clamped;
+            }
+          } else {
+            const ud = nav.ud || 1;
+            const lr = nav.lr || 1;
+            const isX = config.axis.primary === "x";
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") step = forward * (isX ? lr : ud);
+            else if (e.key === "ArrowLeft" || e.key === "ArrowRight") step = forward * (isX ? ud : lr);
+            else if (e.key === "PageUp" || e.key === "PageDown") step = forward * ud;
+          }
+        }
+        n = skip(n, step, total);
         if (n >= 0 && n !== p) move(n);
       });
 
@@ -435,6 +461,11 @@ export function a11y<T extends VListItem = VListItem>(
         if (!el) return;
         const layoutIdx = +el.dataset.index!;
         if (layoutIdx < 0) return;
+        const idx = toDataIndex(layoutIdx);
+        const it = idx >= 0 ? getItem(idx) : undefined;
+        // A disabled row is a no-op: no focus, no focusVis change. A header
+        // still takes the tab stop (#352) and is never selected.
+        if (it && !(it as Record<string, unknown>).__groupHeader && isDisabled?.(it, idx)) return;
         // A click on any rendered row is a click into the list: it takes focus
         // even when the row is not a selection target. The attribute is a
         // layout index under groups()/table()/carousel(), where a group header
@@ -443,9 +474,7 @@ export function a11y<T extends VListItem = VListItem>(
         // holds without a header ever being selected. #381
         focusVis = false;
         focusTarget.focus({ preventScroll: true });
-        const idx = toDataIndex(layoutIdx);
         if (idx < 0) return;
-        const it = getItem(idx);
         if (!it || (it as Record<string, unknown>).__groupHeader) return;
         select(idx, false);
       });

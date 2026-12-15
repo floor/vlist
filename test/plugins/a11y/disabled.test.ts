@@ -11,6 +11,7 @@ import { createTestItems, createContainer, simpleTemplate } from "../../helpers/
 import type { TestItem } from "../../helpers/factory";
 import { createVList } from "../../../src/core/create";
 import { a11y } from "../../../src/plugins/a11y";
+import { grid } from "../../../src/plugins/grid";
 
 beforeAll(() => setupDOM());
 afterAll(() => teardownDOM());
@@ -178,6 +179,42 @@ describe("a11y isDisabled", () => {
 
     press(container, "ArrowDown");
     expect(calls).toBeGreaterThan(before);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("does not focus the list when the clicked row is disabled", async () => {
+    const { container, list } = mount(skipOne);
+    await flush();
+    const stop = content(container).hasAttribute("tabindex") ? content(container) : container.querySelector(".vlist");
+
+    click(container, 1);
+
+    expect(document.activeElement === stop).toBe(false);
+    expect(active(container)).toBeNull();
+    expect(row(container, 1).getAttribute("aria-selected")).toBeNull();
+    expect(row(container, 0).getAttribute("aria-selected")).toBeNull();
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("continues down the same grid column when the cell below is disabled", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(12);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [grid({ columns: 3 }), a11y<TestItem>({ isDisabled: (_item, index) => index === 3 })],
+    );
+    await flush();
+
+    press(container, "Home");
+    expect(active(container)).toBe(row(container, 0).id);
+    press(container, "ArrowDown");
+    expect(active(container)).toBe(row(container, 6).id);
+    press(container, "ArrowUp");
+    expect(active(container)).toBe(row(container, 0).id);
 
     list.destroy();
     container.remove();

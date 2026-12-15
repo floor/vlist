@@ -10,7 +10,10 @@ import { createTestItems, createContainer, simpleTemplate } from "../../helpers/
 import type { TestItem } from "../../helpers/factory";
 import { createVList } from "../../../src/core/create";
 import type { VList } from "../../../src/core/types";
+import type { VListAdapter } from "../../../src/types";
 import { selection } from "../../../src/plugins/selection";
+import { grid } from "../../../src/plugins/grid";
+import { data } from "../../../src/plugins/data";
 
 beforeAll(() => setupDOM());
 afterAll(() => teardownDOM());
@@ -239,6 +242,218 @@ describe("selection isDisabled", () => {
 
     list.select(1);
     expect(calls).toBeGreaterThan(before);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("does not call the predicate on a key that does not navigate", async () => {
+    let calls = 0;
+    const { container, list } = mount((_item, index) => {
+      calls += 1;
+      return index === 1;
+    });
+    await flush();
+
+    press(container, "ArrowDown");
+    const before = calls;
+    expect(before).toBeGreaterThan(0);
+
+    press(container, "Tab");
+    press(container, "Shift");
+    press(container, "Escape");
+    expect(calls).toBe(before);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("does not focus or announce a disabled id from _focusById", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(20);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [
+        selection<TestItem>({ mode: "multiple", isDisabled: skipOne }),
+        {
+          name: "probe",
+          priority: 60,
+          setup(ctx) {
+            ctx.hooks.method("focusById", (id: number, keyboard?: boolean): void => {
+              (ctx.hooks.get("_focusById") as (id: number, keyboard?: boolean) => void)(id, keyboard);
+            });
+          },
+        },
+      ],
+    ) as Selectable & { focusById(id: number, keyboard?: boolean): void };
+    await flush();
+    let emitted = 0;
+    list.on("focus:change", () => { emitted += 1; });
+
+    list.focusById(2, true);
+    expect(emitted).toBe(0);
+    expect(active(container)).toBeNull();
+
+    list.focusById(1, true);
+    expect(emitted).toBe(1);
+    expect(active(container)).toBe(row(container, 0).id);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("does not extend a selection when Shift+Arrow leaves no enabled row", async () => {
+    let block = false;
+    const { container, list } = mount(() => block);
+    await flush();
+
+    press(container, "ArrowDown");
+    block = true;
+    let emitted = 0;
+    list.on("selection:change", () => { emitted += 1; });
+    press(container, "ArrowDown", { shiftKey: true });
+    expect(emitted).toBe(0);
+    expect(list.getSelected()).toEqual([]);
+    expect(active(container)).toBeNull();
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("selects only enabled rows on Ctrl+A, and clears them on the next Ctrl+A", async () => {
+    const { container, list } = mount(skipOne);
+    await flush();
+
+    press(container, "a", { ctrlKey: true });
+    const selected = list.getSelected();
+    expect(selected).not.toContain(2);
+    expect(selected.length).toBe(19);
+
+    press(container, "a", { ctrlKey: true });
+    expect(list.getSelected()).toEqual([]);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("continues down the same grid column when the cell below is disabled", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(12);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [grid({ columns: 3 }), selection<TestItem>({ isDisabled: (_item, index) => index === 3 })],
+    );
+    await flush();
+
+    press(container, "Home");
+    expect(active(container)).toBe(row(container, 0).id);
+    press(container, "ArrowDown");
+    expect(active(container)).toBe(row(container, 6).id);
+    press(container, "ArrowDown");
+    expect(active(container)).toBe(row(container, 9).id);
+    press(container, "ArrowUp");
+    expect(active(container)).toBe(row(container, 6).id);
+    press(container, "ArrowUp");
+    expect(active(container)).toBe(row(container, 0).id);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("keeps the column when PageDown lands on a disabled cell", async () => {
+    // 500px viewport, 40px rows, 3 columns: a page is 12 rows, so PageDown from
+    // column 0 lands on index 36. That cell is disabled; the next cell in the
+    // column is 39, not the neighbour at 37.
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(48);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [grid({ columns: 3 }), selection<TestItem>({ isDisabled: (_item, index) => index === 36 })],
+    );
+    await flush();
+
+    press(container, "Home");
+    press(container, "PageDown");
+    expect(active(container)).toBe(row(container, 39).id);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("refuses a disabled id from select, toggleSelect, and initial under data()", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const reads: Array<() => void> = [];
+    const adapter: VListAdapter<TestItem> = {
+      read: ({ offset, limit }) => new Promise((resolve) => {
+        reads.push(() => {
+          const loaded: TestItem[] = Array.from({ length: limit }, (_, i) => ({
+            id: offset + i + 1,
+            name: `Item ${offset + i + 1}`,
+            value: offset + i + 1,
+          }));
+          resolve({ items: loaded, total: 5, hasMore: false });
+        });
+      }),
+    };
+    const list = createVList<TestItem>(
+      { container, item: { height: 40, template: simpleTemplate } },
+      [
+        data<TestItem>({ adapter, total: 5, storage: { chunkSize: 5 } }),
+        selection<TestItem>({ mode: "multiple", initial: [2], isDisabled: (item) => item.id === 2 }),
+      ],
+    ) as Selectable;
+    await flush();
+    reads[0]!();
+    await flush();
+
+    expect(list.getSelected()).not.toContain(2);
+    list.select(2);
+    expect(list.getSelected()).not.toContain(2);
+    list.toggleSelect(2);
+    expect(list.getSelected()).not.toContain(2);
+    list.select(1);
+    expect(list.getSelected()).toContain(1);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("does not claim a placeholder whose loaded row is disabled", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const reads: Array<() => void> = [];
+    const adapter: VListAdapter<TestItem> = {
+      read: ({ offset, limit }) => new Promise((resolve) => {
+        reads.push(() => {
+          const loaded: TestItem[] = Array.from({ length: limit }, (_, i) => ({
+            id: offset + i + 1,
+            name: `Item ${offset + i + 1}`,
+            value: offset + i + 1,
+          }));
+          resolve({ items: loaded, total: 5, hasMore: false });
+        });
+      }),
+    };
+    const list = createVList<TestItem>(
+      { container, item: { height: 40, template: simpleTemplate } },
+      [
+        data<TestItem>({ adapter, total: 5, storage: { chunkSize: 5 } }),
+        selection<TestItem>({ mode: "multiple", isDisabled: (item) => item.id === 2 }),
+      ],
+    ) as Selectable;
+    await flush();
+
+    list.selectAll();
+    const before = list.getSelected() as Array<string | number>;
+    expect(before).toContain("__placeholder_1");
+
+    reads[0]!();
+    await flush();
+
+    const selected = list.getSelected() as Array<string | number>;
+    expect(selected).not.toContain(2);
+    expect(selected).not.toContain("__placeholder_1");
+    expect(selected).toContain(1);
+    expect(selected).toContain(3);
 
     list.destroy();
     container.remove();

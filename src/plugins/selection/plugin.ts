@@ -126,6 +126,7 @@ export function selection<T extends VListItem = VListItem>(
     isGHFn = (ctx.hooks.get("_isGroupHeader") as typeof isGHFn) ?? null;
     sivFn = (ctx.hooks.get("_scrollItemIntoView") as typeof sivFn) ?? null;
     loadedItemFn = (ctx.hooks.get("_getLoadedItem") as typeof loadedItemFn) ?? null;
+    indexByIdFn = (ctx.hooks.get("_getIndexById") as typeof indexByIdFn) ?? null;
     const dataTotal = ctx.hooks.get("_getTotal") as (() => number) | undefined;
     if (dataTotal) getDataTotalFn = dataTotal;
     const gl = ctx.hooks.get("getGroupLayout") as (() => { totalEntries: number }) | undefined;
@@ -139,6 +140,7 @@ export function selection<T extends VListItem = VListItem>(
     l2dFn ? l2dFn(layoutIdx) : layoutIdx;
 
   let loadedItemFn: ((i: number) => T | undefined) | null = null;
+  let indexByIdFn: ((id: string | number) => number) | null = null;
   const getItemByDataIndex = (dataIndex: number): T | undefined => {
     if (loadedItemFn) return loadedItemFn(dataIndex);
     return getItems()[dataIndex];
@@ -160,6 +162,15 @@ export function selection<T extends VListItem = VListItem>(
 
   const disabledId = (id: string | number): boolean => {
     if (!isDisabled) return false;
+    // data() leaves ctx.items.all() empty. The id index is the one that store
+    // publishes; an id it has not loaded yet is not refused.
+    if (indexByIdFn) {
+      const i = indexByIdFn(id);
+      if (i >= 0) {
+        const item = getItemByDataIndex(i);
+        return !!item && isDisabled(item, i);
+      }
+    }
     const items = getItems();
     for (let i = 0; i < items.length; i++) if (items[i]?.id === id) return isDisabled(items[i]!, i);
     return false;
@@ -223,17 +234,19 @@ export function selection<T extends VListItem = VListItem>(
     return -1;
   };
 
-  const skipHeaders = (from: number, dir: 1 | -1, total: number): number => {
+  const skipHeaders = (from: number, step: number, total: number): number => {
     if (!isGHFn && !isDisabled) return from;
+    // A grid row is `nav.ud` items, not one. Walking by 1 leaves the column.
+    const d = step || 1;
     let i = from;
     while (i >= 0 && i < total) {
       if (!isGHFn?.(i) && !disabledAtLayout(i)) return i;
-      i += dir;
+      i += d;
     }
-    i = from - dir;
+    i = from - d;
     while (i >= 0 && i < total) {
       if (!isGHFn?.(i) && !disabledAtLayout(i)) return i;
-      i -= dir;
+      i -= d;
     }
     return isDisabled ? -1 : from;
   };
@@ -347,9 +360,6 @@ export function selection<T extends VListItem = VListItem>(
       getItems = ctx.items.all.bind(ctx);
       const initial = config?.initial;
       state = createSelectionState(initial);
-      if (initial && isDisabled) {
-        for (let n = 0; n < initial.length; n++) if (disabledId(initial[n]!)) state.selected.delete(initial[n]!);
-      }
       forceRender = ctx.render.force.bind(ctx);
       emitter = ctx.emitter;
       dom = ctx.dom;
@@ -359,6 +369,12 @@ export function selection<T extends VListItem = VListItem>(
       scrollTo = ctx.scroll.to.bind(ctx);
       getTotalFn = () => engineState.totalItems;
       getDataTotalFn = () => engineState.totalItems;
+      if (initial && isDisabled) {
+        // data() has already registered its id lookup (priority 20). Items
+        // that are not loaded yet stay; load:end drops them once they resolve.
+        resolveOnce(ctx);
+        for (let n = 0; n < initial.length; n++) if (disabledId(initial[n]!)) state.selected.delete(initial[n]!);
+      }
 
       if (mode === "none") {
         const noop = (): void => {};
@@ -388,6 +404,17 @@ export function selection<T extends VListItem = VListItem>(
           if (id !== undefined) {
             if (state.selected.has(id)) {
               is.selected = true;
+            } else if (
+              isDisabled &&
+              state.selected.has(PLACEHOLDER_ID_PREFIX + di) &&
+              isDisabled(item as T, di)
+            ) {
+              // A range recorded this row before it loaded. Now that the item
+              // is known to be disabled, drop the placeholder instead of
+              // claiming it. The has() check keeps this off the scroll path.
+              state.selected.delete(PLACEHOLDER_ID_PREFIX + di);
+              selectedItemCache.delete(PLACEHOLDER_ID_PREFIX + di);
+              is.selected = false;
             } else if (claimPlaceholderSelection(state.selected, di, id)) {
               is.selected = true;
               selectedItemCache.delete(PLACEHOLDER_ID_PREFIX + di);
@@ -579,6 +606,10 @@ export function selection<T extends VListItem = VListItem>(
           const prevFocus = state.focusedIndex;
           let handled = false;
           let selectionChanged = false;
+          // Non-zero only for a key that moved focus. Skip runs for those
+          // keys alone: Tab, Enter, and Ctrl+A must not ask the predicate.
+          let skipStep = 0;
+          let skippedNav = false;
 
           if (nav.navigate && (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "PageUp" || event.key === "PageDown" || event.key === "Home" || event.key === "End")) {
             const navTotal = nav.total ? nav.total() : total;
@@ -588,6 +619,29 @@ export function selection<T extends VListItem = VListItem>(
             }
             state.focusVisible = true;
             handled = true;
+            if (isDisabled) {
+              skippedNav = true;
+              // Ask the layout again, one lane step at a time. Page keys
+              // continue by a single arrow so a disabled landing does not
+              // jump another page. Home/End that cannot move fall through
+              // to a linear walk.
+              const stepKey = event.key === "PageDown" ? "ArrowDown" : event.key === "PageUp" ? "ArrowUp" : event.key;
+              let guard = navTotal;
+              while (guard-- > 0 && disabledAtLayout(state.focusedIndex)) {
+                const nxt = nav.navigate(state.focusedIndex, stepKey, navTotal);
+                const clamped = nxt < 0 ? 0 : nxt >= navTotal ? navTotal - 1 : nxt;
+                if (clamped === state.focusedIndex) {
+                  const back = stepKey === "ArrowUp" || stepKey === "ArrowLeft" || stepKey === "Home" ? -1 : 1;
+                  state.focusedIndex = skipHeaders(state.focusedIndex, back, navTotal);
+                  break;
+                }
+                state.focusedIndex = clamped;
+              }
+              if (state.focusedIndex < 0 || disabledAtLayout(state.focusedIndex)) {
+                state.focusedIndex = -1;
+                state.focusVisible = false;
+              }
+            }
           } else switch (event.key) {
             case "ArrowUp":
             case "ArrowDown":
@@ -601,6 +655,7 @@ export function selection<T extends VListItem = VListItem>(
               moveFocus(state, sign * step, total, resolvedConfig.reverse);
               state.focusVisible = true;
               handled = true;
+              skipStep = sign * step;
               break;
             }
 
@@ -608,12 +663,14 @@ export function selection<T extends VListItem = VListItem>(
               if (total > 0) state.focusedIndex = 0;
               state.focusVisible = true;
               handled = true;
+              skipStep = 1;
               break;
 
             case "End":
               if (total > 0) state.focusedIndex = total - 1;
               state.focusVisible = true;
               handled = true;
+              skipStep = -1;
               break;
 
             case "PageUp":
@@ -645,6 +702,9 @@ export function selection<T extends VListItem = VListItem>(
               }
               state.focusVisible = true;
               handled = true;
+              // Continue in the same column. The page already landed; a
+              // disabled cell steps one row, not one item and not another page.
+              skipStep = (event.key === "PageUp" ? -1 : 1) * ud;
               break;
             }
 
@@ -674,7 +734,13 @@ export function selection<T extends VListItem = VListItem>(
 
             case "a":
               if ((event.ctrlKey || event.metaKey) && mode === "multiple") {
-                if (state.selected.size === getDataTotalFn()) {
+                if (isDisabled) {
+                  // Disabled rows are never selected, so size cannot equal the
+                  // data total. A press that adds nothing clears instead.
+                  const before = state.selected.size;
+                  doSelectAll();
+                  if (state.selected.size === before) doClear();
+                } else if (state.selected.size === getDataTotalFn()) {
                   doClear();
                 } else {
                   doSelectAll();
@@ -702,10 +768,14 @@ export function selection<T extends VListItem = VListItem>(
           }
 
           // Skip group headers before shift-selection uses focusedIndex.
-          // A disabled row is skipped the same way. -1 means none is enabled.
-          if ((isDisabled && state.focusedIndex >= 0) || (state.focusedIndex !== prevFocus && isGHFn)) {
-            state.focusedIndex = skipHeaders(state.focusedIndex, state.focusedIndex >= prevFocus ? 1 : -1, total);
+          // A disabled row is skipped the same way, and only after a key that
+          // moved focus. -1 means none is enabled. Groups stay a step of one:
+          // a header is an entry, not a grid column.
+          if (skipStep !== 0 && isDisabled) {
+            state.focusedIndex = skipHeaders(state.focusedIndex, isGHFn ? (skipStep < 0 ? -1 : 1) : skipStep, total);
             if (state.focusedIndex < 0) state.focusVisible = false;
+          } else if (!skippedNav && state.focusedIndex !== prevFocus && isGHFn) {
+            state.focusedIndex = skipHeaders(state.focusedIndex, state.focusedIndex >= prevFocus ? 1 : -1, total);
           }
 
           const focusMoved = state.focusedIndex !== prevFocus;
@@ -713,7 +783,7 @@ export function selection<T extends VListItem = VListItem>(
           // Shift+movement: extend selection
           if (event.shiftKey && mode === "multiple" && !selectionChanged && focusMoved) {
             const isArrow = event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight";
-            if (isArrow) {
+            if (isArrow && state.focusedIndex >= 0) {
               atLayout(state.focusedIndex, true);
               lastSelectedIndex = state.focusedIndex;
               selectionChanged = true;
@@ -745,6 +815,8 @@ export function selection<T extends VListItem = VListItem>(
             if (focusMoved && state.focusedIndex >= 0) {
               if (sivFn || !nav.navigate) scrollFocusIntoView(state.focusedIndex);
               setActiveDescendant(state.focusedIndex);
+            } else if (focusMoved) {
+              clearActiveDescendant();
             }
 
             if (selectionChanged) {
@@ -768,6 +840,7 @@ export function selection<T extends VListItem = VListItem>(
       // ── Public methods ────────────────────────────────────────
 
       ctx.hooks.method("select", (...ids: Array<string | number>): void => {
+        resolveOnce(ctx);
         for (const id of ids) doSelect(id);
         emitSelectionChange();
       });
@@ -778,6 +851,7 @@ export function selection<T extends VListItem = VListItem>(
       });
 
       ctx.hooks.method("toggleSelect", (id: string | number): void => {
+        resolveOnce(ctx);
         doToggle(id);
         emitSelectionChange();
       });
@@ -877,6 +951,7 @@ export function selection<T extends VListItem = VListItem>(
           if (isGHFn?.(i)) continue;
           const item = getDataItemAtLayout(i);
           if (item && item.id === id) {
+            if (disabledAtLayout(i)) return;
             state.focusedIndex = i;
             if (keyboard !== "preserve") state.focusVisible = keyboard === true || focusOnClick;
             if (state.focusVisible) setActiveDescendant(i);
@@ -899,7 +974,17 @@ export function selection<T extends VListItem = VListItem>(
         if (offset === undefined) return;
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
-          if (item && claimPlaceholderSelection(state.selected, offset + i, item.id)) {
+          if (!item) continue;
+          const di = offset + i;
+          const ph = PLACEHOLDER_ID_PREFIX + di;
+          if (isDisabled && (state.selected.has(item.id) || state.selected.has(ph)) && isDisabled(item, di)) {
+            state.selected.delete(item.id);
+            state.selected.delete(ph);
+            selectedItemCache.delete(item.id);
+            selectedItemCache.delete(ph);
+            continue;
+          }
+          if (claimPlaceholderSelection(state.selected, di, item.id)) {
             selectedItemCache.set(item.id, item);
           }
         }
