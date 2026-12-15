@@ -10,7 +10,7 @@
 
 import type { VListItem, ItemState } from "../../types";
 import type { VListPlugin, PluginContext } from "../../core/types";
-import { retainFocus, syncActiveDescendant } from "./focus";
+import { retainFocus, skipBlocked, syncActiveDescendant } from "./focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
 export interface A11yPluginConfig<T extends VListItem = VListItem> {
@@ -221,19 +221,8 @@ export function a11y<T extends VListItem = VListItem>(
         return !!it && isDisabled(it, i);
       };
 
-      const skip = (from: number, step: number, total: number): number => {
-        // A grid row is `nav.ud` items. Walking by 1 leaves the column.
-        const d = step || 1;
-        let i = from;
-        while (i >= 0 && i < total && blocked(i)) i += d;
-        if (i < 0 || i >= total) {
-          i = from - d;
-          while (i >= 0 && i < total && blocked(i)) i -= d;
-        }
-        if (i >= 0 && i < total && !blocked(i)) return i;
-        // Out of range. Without isDisabled this is the old header fallback.
-        return isDisabled ? -1 : from;
-      };
+      const skip = (from: number, step: number, total: number): number =>
+        skipBlocked(from, step, total, blocked, isDisabled ? -1 : from);
 
       const scrollIntoView = (idx: number): void => {
         const nav = ctx.nav.get();
@@ -428,26 +417,12 @@ export function a11y<T extends VListItem = VListItem>(
         const forward = n >= p ? 1 : -1;
         let step = forward;
         if (isDisabled) {
-          if (nav.navigate) {
-            const stepKey = e.key === "PageDown" ? "ArrowDown" : e.key === "PageUp" ? "ArrowUp" : e.key;
-            let guard = total;
-            while (guard-- > 0 && blocked(n)) {
-              const nxt = nav.navigate(n, stepKey, total);
-              const clamped = nxt < 0 ? 0 : nxt >= total ? total - 1 : nxt;
-              if (clamped === n) {
-                step = stepKey === "ArrowUp" || stepKey === "ArrowLeft" || stepKey === "Home" ? -1 : 1;
-                break;
-              }
-              n = clamped;
-            }
-          } else {
-            const ud = nav.ud || 1;
-            const lr = nav.lr || 1;
-            const isX = config.axis.primary === "x";
-            if (e.key === "ArrowUp" || e.key === "ArrowDown") step = forward * (isX ? lr : ud);
-            else if (e.key === "ArrowLeft" || e.key === "ArrowRight") step = forward * (isX ? ud : lr);
-            else if (e.key === "PageUp" || e.key === "PageDown") step = forward * ud;
-          }
+          const ud = nav.ud || 1;
+          const lr = nav.lr || 1;
+          const isX = config.axis.primary === "x";
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") step = forward * (isX ? lr : ud);
+          else if (e.key === "ArrowLeft" || e.key === "ArrowRight") step = forward * (isX ? ud : lr);
+          else if (e.key === "PageUp" || e.key === "PageDown") step = forward * ud;
         }
         n = skip(n, step, total);
         if (n >= 0 && n !== p) move(n);

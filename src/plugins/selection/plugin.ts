@@ -17,7 +17,7 @@ import {
   type SelectionState,
 } from "./state";
 import { PLACEHOLDER_ID_PREFIX } from "../../constants";
-import { retainFocus, syncActiveDescendant } from "../a11y/focus";
+import { retainFocus, skipBlocked, syncActiveDescendant } from "../a11y/focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
 // =============================================================================
@@ -234,22 +234,9 @@ export function selection<T extends VListItem = VListItem>(
     return -1;
   };
 
-  const skipHeaders = (from: number, step: number, total: number): number => {
-    if (!isGHFn && !isDisabled) return from;
-    // A grid row is `nav.ud` items, not one. Walking by 1 leaves the column.
-    const d = step || 1;
-    let i = from;
-    while (i >= 0 && i < total) {
-      if (!isGHFn?.(i) && !disabledAtLayout(i)) return i;
-      i += d;
-    }
-    i = from - d;
-    while (i >= 0 && i < total) {
-      if (!isGHFn?.(i) && !disabledAtLayout(i)) return i;
-      i -= d;
-    }
-    return isDisabled ? -1 : from;
-  };
+  const rowBlocked = (i: number): boolean => !!isGHFn?.(i) || disabledAtLayout(i);
+  const pastBlocked = (from: number, step: number, total: number): number =>
+    skipBlocked(from, step, total, rowBlocked, isDisabled ? -1 : from);
 
   // ── Selection mutations (keep Set + item cache in sync) ────────
 
@@ -404,17 +391,6 @@ export function selection<T extends VListItem = VListItem>(
           if (id !== undefined) {
             if (state.selected.has(id)) {
               is.selected = true;
-            } else if (
-              isDisabled &&
-              state.selected.has(PLACEHOLDER_ID_PREFIX + di) &&
-              isDisabled(item as T, di)
-            ) {
-              // A range recorded this row before it loaded. Now that the item
-              // is known to be disabled, drop the placeholder instead of
-              // claiming it. The has() check keeps this off the scroll path.
-              state.selected.delete(PLACEHOLDER_ID_PREFIX + di);
-              selectedItemCache.delete(PLACEHOLDER_ID_PREFIX + di);
-              is.selected = false;
             } else if (claimPlaceholderSelection(state.selected, di, id)) {
               is.selected = true;
               selectedItemCache.delete(PLACEHOLDER_ID_PREFIX + di);
@@ -548,7 +524,7 @@ export function selection<T extends VListItem = VListItem>(
         const t = getTotalFn();
         if (t === 0) return;
         let tgt = state.focusedIndex >= 0 ? Math.min(state.focusedIndex, t - 1) : 0;
-        tgt = skipHeaders(tgt, 1, t);
+        tgt = pastBlocked(tgt, 1, t);
         if (tgt < 0) return;
         state.focusedIndex = tgt;
         state.focusVisible = true;
@@ -609,10 +585,11 @@ export function selection<T extends VListItem = VListItem>(
           // Non-zero only for a key that moved focus. Skip runs for those
           // keys alone: Tab, Enter, and Ctrl+A must not ask the predicate.
           let skipStep = 0;
-          let skippedNav = false;
+          let skipTotal = total;
 
           if (nav.navigate && (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "PageUp" || event.key === "PageDown" || event.key === "Home" || event.key === "End")) {
             const navTotal = nav.total ? nav.total() : total;
+            skipTotal = navTotal;
             const next = nav.navigate(state.focusedIndex, event.key, navTotal);
             if (next !== state.focusedIndex) {
               state.focusedIndex = Math.max(0, Math.min(next, navTotal - 1));
@@ -620,26 +597,13 @@ export function selection<T extends VListItem = VListItem>(
             state.focusVisible = true;
             handled = true;
             if (isDisabled) {
-              skippedNav = true;
-              // Ask the layout again, one lane step at a time. Page keys
-              // continue by a single arrow so a disabled landing does not
-              // jump another page. Home/End that cannot move fall through
-              // to a linear walk.
-              const stepKey = event.key === "PageDown" ? "ArrowDown" : event.key === "PageUp" ? "ArrowUp" : event.key;
-              let guard = navTotal;
-              while (guard-- > 0 && disabledAtLayout(state.focusedIndex)) {
-                const nxt = nav.navigate(state.focusedIndex, stepKey, navTotal);
-                const clamped = nxt < 0 ? 0 : nxt >= navTotal ? navTotal - 1 : nxt;
-                if (clamped === state.focusedIndex) {
-                  const back = stepKey === "ArrowUp" || stepKey === "ArrowLeft" || stepKey === "Home" ? -1 : 1;
-                  state.focusedIndex = skipHeaders(state.focusedIndex, back, navTotal);
-                  break;
-                }
-                state.focusedIndex = clamped;
-              }
-              if (state.focusedIndex < 0 || disabledAtLayout(state.focusedIndex)) {
-                state.focusedIndex = -1;
-                state.focusVisible = false;
+              const sign = event.key === "ArrowUp" || event.key === "ArrowLeft" || event.key === "PageUp" || event.key === "Home" ? -1 : 1;
+              if (event.key === "Home" || event.key === "End") skipStep = sign;
+              else if (event.key === "PageUp" || event.key === "PageDown") skipStep = sign * (nav.ud || 1);
+              else {
+                const isVert = event.key === "ArrowUp" || event.key === "ArrowDown";
+                const lane = isVert === (resolvedConfig.axis.primary === "x") ? (nav.lr || 1) : (nav.ud || 1);
+                skipStep = sign * lane;
               }
             }
           } else switch (event.key) {
@@ -772,10 +736,10 @@ export function selection<T extends VListItem = VListItem>(
           // moved focus. -1 means none is enabled. Groups stay a step of one:
           // a header is an entry, not a grid column.
           if (skipStep !== 0 && isDisabled) {
-            state.focusedIndex = skipHeaders(state.focusedIndex, isGHFn ? (skipStep < 0 ? -1 : 1) : skipStep, total);
+            state.focusedIndex = pastBlocked(state.focusedIndex, isGHFn ? (skipStep < 0 ? -1 : 1) : skipStep, skipTotal);
             if (state.focusedIndex < 0) state.focusVisible = false;
-          } else if (!skippedNav && state.focusedIndex !== prevFocus && isGHFn) {
-            state.focusedIndex = skipHeaders(state.focusedIndex, state.focusedIndex >= prevFocus ? 1 : -1, total);
+          } else if (state.focusedIndex !== prevFocus && isGHFn) {
+            state.focusedIndex = pastBlocked(state.focusedIndex, state.focusedIndex >= prevFocus ? 1 : -1, skipTotal);
           }
 
           const focusMoved = state.focusedIndex !== prevFocus;
@@ -881,13 +845,13 @@ export function selection<T extends VListItem = VListItem>(
         const nav = ctx.nav.get();
         // Layout plugins that own the item space (carousel's real total,
         // grid's item count) publish nav.total. Without it this is layout
-        // space — groups counts headers, then skipHeaders walks off them.
+        // space — groups counts headers, then pastBlocked walks off them.
         // Using the engine total under carousel walked every lap and wrapped.
         const total = nav.total ? nav.total() : getTotalFn();
         if (total === 0) return;
         moveFocus(state, delta, total, resolvedConfig.reverse);
         if (isGHFn || isDisabled) {
-          state.focusedIndex = skipHeaders(state.focusedIndex, delta, total);
+          state.focusedIndex = pastBlocked(state.focusedIndex, delta, total);
           if (state.focusedIndex < 0) return;
         }
         atLayout(state.focusedIndex, false);

@@ -2,6 +2,28 @@ import type { VListItem } from "../../types";
 import type { PluginContext } from "../../core/types";
 
 /**
+ * Step from `from` by `step` until an index is not `blocked`. A grid row uses
+ * `nav.ud` as the step; a plain list and a group header use 1. `miss` is the
+ * answer when every index in reach is blocked (no enabled row, or no item).
+ */
+export function skipBlocked(
+  from: number,
+  step: number,
+  total: number,
+  blocked: (index: number) => boolean,
+  miss: number,
+): number {
+  const d = step || 1;
+  let i = from;
+  while (i >= 0 && i < total && blocked(i)) i += d;
+  if (i < 0 || i >= total) {
+    i = from - d;
+    while (i >= 0 && i < total && blocked(i)) i -= d;
+  }
+  return i >= 0 && i < total && !blocked(i) ? i : miss;
+}
+
+/**
  * Keep `aria-activedescendant` pointing only at a mounted row.
  * Removes the attribute while the active row is out of the rendered range
  * and restores it when the row returns, with no per-frame allocation.
