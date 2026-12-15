@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Fixed
+
+- **a11y, selection**: `aria-activedescendant` is now removed while the active row is scrolled out of the rendered range and restored when the row returns, so it never points at an absent DOM node.
+
 ## [3.11.1] - 2026-12-14
 
 The table is back to its 3.9.0 behaviour: a dragged column keeps every cell under its header.

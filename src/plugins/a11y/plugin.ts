@@ -10,7 +10,7 @@
 
 import type { VListItem, ItemState } from "../../types";
 import type { VListPlugin, PluginContext } from "../../core/types";
-import { retainFocus } from "./focus";
+import { retainFocus, syncActiveDescendant } from "./focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
 export interface A11yPluginConfig {
@@ -27,9 +27,16 @@ export function a11y<T extends VListItem = VListItem>(
   config?: A11yPluginConfig,
 ): VListPlugin<T> {
   const keyboard = config?.keyboard ?? true;
+  let onCommitFn: (() => void) | null = null;
   return {
     name: "a11y",
     priority: 55,
+
+    hooks: {
+      onCommit(): void {
+        onCommitFn?.();
+      },
+    },
 
     setup(ctx: PluginContext<T>): void {
       if (ctx.render.getStateFn()) return;
@@ -59,6 +66,20 @@ export function a11y<T extends VListItem = VListItem>(
       // comparing two numbers — no string built on a frame that changes
       // nothing.
       let activeLayoutIdx = -1;
+      let activeId = "";
+      let activeAttached = false;
+
+      const setActive = (li: number): void => {
+        activeLayoutIdx = li;
+        activeAttached = li >= 0;
+        if (activeAttached) dom.content.setAttribute("aria-activedescendant", activeId = `${classPrefix}-item-${li}`);
+        else { activeId = ""; dom.content.removeAttribute("aria-activedescendant"); }
+      };
+
+      onCommitFn = (): void => {
+        if (!activeId || activeLayoutIdx < 0) return;
+        activeAttached = syncActiveDescendant(dom, activeId, activeLayoutIdx, activeAttached);
+      };
 
       // ── Index spaces ────────────────────────────────────────────
       // A layout plugin renders in a space of its own and says so through the
@@ -130,8 +151,7 @@ export function a11y<T extends VListItem = VListItem>(
         if (!focusVis || focusIdx < 0) return;
         const li = toLayoutIndex(focusIdx);
         if (li === activeLayoutIdx) return;
-        activeLayoutIdx = li;
-        dom.content.setAttribute("aria-activedescendant", `${classPrefix}-item-${li}`);
+        setActive(li);
       };
 
       ctx.render.setStateFn((_i: number, is: ItemState): void => {
@@ -170,13 +190,7 @@ export function a11y<T extends VListItem = VListItem>(
           if (!it || it.id !== id) continue;
           focusIdx = i;
           if (keyboard !== "preserve") focusVis = keyboard === true;
-          if (focusVis) {
-            activeLayoutIdx = toLayoutIndex(i);
-            dom.content.setAttribute("aria-activedescendant", `${classPrefix}-item-${activeLayoutIdx}`);
-          } else {
-            activeLayoutIdx = -1;
-            dom.content.removeAttribute("aria-activedescendant");
-          }
+          setActive(focusVis ? toLayoutIndex(i) : -1);
           _focusEvt.id = id;
           _focusEvt.index = i;
           emitter.emit("focus:change", _focusEvt);
@@ -256,8 +270,7 @@ export function a11y<T extends VListItem = VListItem>(
       const commit = (idx: number, scroll: boolean): void => {
         // Rows are identified by their render index — groups() derives the id
         // from the layout index — so the active descendant needs that one back.
-        activeLayoutIdx = toLayoutIndex(idx);
-        dom.content.setAttribute("aria-activedescendant", `${classPrefix}-item-${activeLayoutIdx}`);
+        setActive(toLayoutIndex(idx));
         if (scroll) scrollIntoView(idx);
         ctx.render.force();
       };
@@ -305,8 +318,7 @@ export function a11y<T extends VListItem = VListItem>(
 
       const restoringFocus = retainFocus(ctx, (): void => {
         focusVis = false;
-        activeLayoutIdx = -1;
-        dom.content.removeAttribute("aria-activedescendant");
+        setActive(-1);
         ctx.render.force();
       });
       const onFocusIn = (): void => {
@@ -424,6 +436,7 @@ export function a11y<T extends VListItem = VListItem>(
       // ── Cleanup ─────────────────────────────────────────────────
 
       ctx.hooks.onDestroy(() => {
+        onCommitFn = null;
         focusTarget.removeEventListener("focusin", onFocusIn);
       });
     },

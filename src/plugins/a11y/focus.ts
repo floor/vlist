@@ -1,6 +1,27 @@
 import type { VListItem } from "../../types";
 import type { PluginContext } from "../../core/types";
 
+/**
+ * Keep `aria-activedescendant` pointing only at a mounted row.
+ * Removes the attribute while the active row is out of the rendered range
+ * and restores it when the row returns, with no per-frame allocation.
+ */
+export function syncActiveDescendant(
+  dom: PluginContext["dom"],
+  id: string,
+  layoutIndex: number,
+  attached: boolean,
+): boolean {
+  const el = dom.renderedElement(layoutIndex);
+  const hit = el?.isConnected ? el : (dom.root.getRootNode() as Document | ShadowRoot).getElementById?.(id);
+  if (hit && dom.content.contains(hit)) {
+    if (!attached) dom.content.setAttribute("aria-activedescendant", hit.id || id);
+    return true;
+  }
+  if (attached) dom.content.removeAttribute("aria-activedescendant");
+  return false;
+}
+
 /** Only focus owners import this: removal recovery costs no core/layout bytes. */
 export function retainFocus<T extends VListItem>(ctx: PluginContext<T>, blur: () => void): () => boolean {
   const { dom } = ctx;
