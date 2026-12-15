@@ -13,7 +13,6 @@ import {
   createSelectionState,
   moveFocus,
   getSelectedArray,
-  claimPlaceholderSelection,
   type SelectionState,
 } from "./state";
 import { PLACEHOLDER_ID_PREFIX } from "../../constants";
@@ -174,20 +173,16 @@ export function selection<T extends VListItem = VListItem>(
    * the chunk arrives, instead of being dropped. No-op when the index names no
    * item at all: past the data total, or with no async store.
    */
-  const pick = (id: string | number, toggle: boolean, item?: T): void => {
-    if (toggle && state.selected.has(id)) doDeselect(id);
-    else addSel(id, item);
-  };
-
   const atLayout = (layoutIdx: number, toggle: boolean): void => {
     const di = toDataIndex(layoutIdx);
     const item = di >= 0 ? getItemByDataIndex(di) : undefined;
     if (item) {
-      if (!isDisabled?.(item, di)) pick(item.id, toggle, item);
+      if (!isDisabled?.(item, di)) toggle ? doToggle(item.id, item) : doSelect(item.id, item);
       return;
     }
     if (!loadedItemFn || di < 0 || di >= getDataTotalFn()) return;
-    pick(PLACEHOLDER_ID_PREFIX + di, toggle);
+    const ph = PLACEHOLDER_ID_PREFIX + di;
+    toggle ? doToggle(ph) : doSelect(ph);
   };
 
   /**
@@ -233,19 +228,16 @@ export function selection<T extends VListItem = VListItem>(
 
   // ── Selection mutations (keep Set + item cache in sync) ────────
 
-  function addSel(id: string | number, item?: T): void {
+  function doSelect(id: string | number, item?: T, check?: boolean): void {
+    if (check && disabledId(id)) return;
     if (mode === "single") doClear();
     state.selected.add(id);
     if (item) selectedItemCache.set(id, item);
   }
 
-  function doSelect(id: string | number, item?: T): void {
-    if (!disabledId(id)) addSel(id, item);
-  }
-
-  function doToggle(id: string | number, item?: T): void {
+  function doToggle(id: string | number, item?: T, check?: boolean): void {
     if (state.selected.has(id)) doDeselect(id);
-    else doSelect(id, item);
+    else doSelect(id, item, check);
   }
 
   function doClear(): void {
@@ -259,19 +251,13 @@ export function selection<T extends VListItem = VListItem>(
   }
 
   function claimOrDrop(di: number, item: T): boolean {
-    const id = item.id;
     const ph = PLACEHOLDER_ID_PREFIX + di;
-    if (isDisabled && (state.selected.has(id) || state.selected.has(ph)) && isDisabled(item, di)) {
-      doDeselect(id);
-      doDeselect(ph);
-      return false;
-    }
-    if (claimPlaceholderSelection(state.selected, di, id)) {
-      selectedItemCache.delete(ph);
-      selectedItemCache.set(id, item);
-      return true;
-    }
-    return state.selected.has(id);
+    if (!state.selected.has(ph)) return false;
+    doDeselect(ph);
+    if (isDisabled?.(item, di)) return false;
+    state.selected.add(item.id);
+    selectedItemCache.set(item.id, item);
+    return true;
   }
 
   function doSelectRange(fromLayout: number, toLayout: number): void {
@@ -400,7 +386,7 @@ export function selection<T extends VListItem = VListItem>(
           const di = toDataIndex(index);
           const item = di >= 0 ? getItemByDataIndex(di) : undefined;
           is.selected = item
-            ? claimOrDrop(di, item)
+            ? state.selected.has(item.id) || (loadedItemFn !== null && claimOrDrop(di, item))
             : (loadedItemFn !== null && di >= 0 && state.selected.has(PLACEHOLDER_ID_PREFIX + di));
         } else {
           is.selected = false;
@@ -603,12 +589,7 @@ export function selection<T extends VListItem = VListItem>(
             }
             state.focusVisible = true;
             handled = true;
-            if (isDisabled) {
-              const sign = k === "ArrowUp" || k === "ArrowLeft" || k === "PageUp" || k === "End" ? -1 : 1;
-              skipStep = k === "Home" || k === "End"
-                ? sign
-                : sign * (isPage ? (nav.ud || 1) : isVert === isX ? (nav.lr || 1) : (nav.ud || 1));
-            }
+            skipStep = k === "ArrowUp" || k === "ArrowLeft" || k === "PageUp" || k === "End" ? -1 : 1;
           } else switch (k) {
             case "ArrowUp":
             case "ArrowDown":
@@ -728,11 +709,9 @@ export function selection<T extends VListItem = VListItem>(
           // A disabled row is skipped the same way, and only after a key that
           // moved focus. -1 means none is enabled. Groups stay a step of one:
           // a header is an entry, not a grid column.
-          if (skipStep !== 0 && isDisabled) {
+          if (skipStep !== 0 && (isDisabled || (isGHFn && state.focusedIndex !== prevFocus))) {
             state.focusedIndex = pastBlocked(state.focusedIndex, isGHFn ? (skipStep < 0 ? -1 : 1) : skipStep, skipTotal);
             if (state.focusedIndex < 0) state.focusVisible = false;
-          } else if (state.focusedIndex !== prevFocus && isGHFn) {
-            state.focusedIndex = pastBlocked(state.focusedIndex, state.focusedIndex >= prevFocus ? 1 : -1, skipTotal);
           }
 
           const focusMoved = state.focusedIndex !== prevFocus;
@@ -797,7 +776,7 @@ export function selection<T extends VListItem = VListItem>(
 
       ctx.hooks.method("select", (...ids: Array<string | number>): void => {
         resolveOnce(ctx);
-        for (const id of ids) doSelect(id);
+        for (const id of ids) doSelect(id, undefined, true);
         emitSelectionChange();
       });
 
@@ -808,7 +787,7 @@ export function selection<T extends VListItem = VListItem>(
 
       ctx.hooks.method("toggleSelect", (id: string | number): void => {
         resolveOnce(ctx);
-        doToggle(id);
+        doToggle(id, undefined, true);
         emitSelectionChange();
       });
 
@@ -935,7 +914,10 @@ export function selection<T extends VListItem = VListItem>(
         if (offset === undefined) return;
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
-          if (item) claimOrDrop(offset + i, item);
+          if (!item) continue;
+          const di = offset + i;
+          if (isDisabled && state.selected.has(item.id) && isDisabled(item, di)) doDeselect(item.id);
+          else claimOrDrop(di, item);
         }
       });
       ctx.hooks.onDestroy(() => {

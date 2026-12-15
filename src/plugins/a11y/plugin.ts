@@ -368,20 +368,19 @@ export function a11y<T extends VListItem = VListItem>(
         }
 
         const nav = ctx.nav.get();
-        const ud = nav.ud || 1;
-        const lr = nav.lr;
-        const isX = config.axis.primary === "x";
         let step = 1;
         if (nav.navigate) {
           switch (e.key) {
-            case "ArrowUp": case "ArrowDown": step = isX ? (lr || 1) : ud; break;
-            case "ArrowLeft": case "ArrowRight": step = isX ? ud : (lr || 1); break;
-            case "PageUp": case "PageDown": step = ud; break;
-            case "Home": case "End": break;
+            case "ArrowUp": case "ArrowDown": case "ArrowLeft": case "ArrowRight":
+            case "PageUp": case "PageDown": case "Home": case "End":
+              n = nav.navigate(p, e.key, total);
+              break;
             default: return;
           }
-          n = nav.navigate(p, e.key, total);
         } else {
+          const ud = nav.ud || 1;
+          const lr = nav.lr;
+          const isX = config.axis.primary === "x";
           const lane = (d: number): number => (Math.abs(d) > 1 && p >= 0 ? clampPageTarget(p + d, p, Math.abs(d), total) : p + d);
           switch (e.key) {
             // A step of more than one item is a row (or, sideways in a

@@ -237,20 +237,37 @@ describe("selection isDisabled", () => {
     container.remove();
   });
 
-  it("does not call the predicate while scrolling", async () => {
+  // Serial: temporarily wraps Set.prototype.has to count placeholder string allocations during scroll.
+  it.serial("does not call the predicate or allocate placeholder keys while scrolling with a selection", async () => {
     let calls = 0;
     const { container, list } = mount((item, index) => {
       calls += 1;
       return index === 1;
     });
     await flush();
-    const before = calls;
-
-    list.scrollToIndex(15);
-    await flush();
-    expect(calls).toBe(before);
 
     list.select(1);
+    await flush();
+    const before = calls;
+
+    let placeholderLookups = 0;
+    const origHas = Set.prototype.has;
+    Set.prototype.has = function (value: unknown) {
+      if (typeof value === "string" && value.startsWith("__placeholder_")) placeholderLookups += 1;
+      return origHas.call(this, value);
+    };
+    try {
+      list.scrollToIndex(15);
+      await flush();
+      list.scrollToIndex(0);
+      await flush();
+    } finally {
+      Set.prototype.has = origHas;
+    }
+    expect(calls).toBe(before);
+    expect(placeholderLookups).toBe(0);
+
+    list.select(3);
     expect(calls).toBeGreaterThan(before);
 
     list.destroy();
