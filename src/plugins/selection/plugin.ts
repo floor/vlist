@@ -160,10 +160,7 @@ export function selection<T extends VListItem = VListItem>(
   const disabledId = (id: string | number): boolean => {
     if (!isDisabled) return false;
     const items = getItems();
-    for (let i = 0; i < items.length; i++) {
-      const it = items[i];
-      if (it && it.id === id) return isDisabled(it, i);
-    }
+    for (let i = 0; i < items.length; i++) if (items[i]?.id === id) return isDisabled(items[i]!, i);
     return false;
   };
 
@@ -227,14 +224,16 @@ export function selection<T extends VListItem = VListItem>(
 
   const skipHeaders = (from: number, dir: 1 | -1, total: number): number => {
     if (!isGHFn && !isDisabled) return from;
-    const blocked = (i: number): boolean => !!isGHFn?.(i) || disabledAtLayout(i);
     let i = from;
-    while (i >= 0 && i < total && blocked(i)) i += dir;
-    if (i < 0 || i >= total) {
-      i = from - dir;
-      while (i >= 0 && i < total && blocked(i)) i -= dir;
+    while (i >= 0 && i < total) {
+      if (!isGHFn?.(i) && !disabledAtLayout(i)) return i;
+      i += dir;
     }
-    if (i >= 0 && i < total && !blocked(i)) return i;
+    i = from - dir;
+    while (i >= 0 && i < total) {
+      if (!isGHFn?.(i) && !disabledAtLayout(i)) return i;
+      i -= dir;
+    }
     return isDisabled ? -1 : from;
   };
 
@@ -339,15 +338,11 @@ export function selection<T extends VListItem = VListItem>(
 
     setup(ctx: PluginContext<T>): void {
       getItems = ctx.items.all.bind(ctx);
-      let initial = config?.initial;
-      if (initial && isDisabled) {
-        const kept: Array<string | number> = [];
-        for (let n = 0; n < initial.length; n++) {
-          if (!disabledId(initial[n]!)) kept.push(initial[n]!);
-        }
-        initial = kept;
-      }
+      const initial = config?.initial;
       state = createSelectionState(initial);
+      if (initial && isDisabled) {
+        for (let n = 0; n < initial.length; n++) if (disabledId(initial[n]!)) state.selected.delete(initial[n]!);
+      }
       forceRender = ctx.render.force.bind(ctx);
       emitter = ctx.emitter;
       dom = ctx.dom;
@@ -685,15 +680,10 @@ export function selection<T extends VListItem = VListItem>(
           }
 
           // Skip group headers before shift-selection uses focusedIndex.
-          // A disabled row is skipped the same way. When none is enabled,
-          // the active option stays on the previous enabled row, or clears.
+          // A disabled row is skipped the same way. -1 means none is enabled.
           if ((isDisabled && state.focusedIndex >= 0) || (state.focusedIndex !== prevFocus && isGHFn)) {
-            const dir: 1 | -1 = state.focusedIndex >= prevFocus ? 1 : -1;
-            const next = skipHeaders(state.focusedIndex, dir, total);
-            if (next < 0) {
-              state.focusedIndex = prevFocus >= 0 && !disabledAtLayout(prevFocus) ? prevFocus : -1;
-              if (state.focusedIndex < 0) state.focusVisible = false;
-            } else state.focusedIndex = next;
+            state.focusedIndex = skipHeaders(state.focusedIndex, state.focusedIndex >= prevFocus ? 1 : -1, total);
+            if (state.focusedIndex < 0) state.focusVisible = false;
           }
 
           const focusMoved = state.focusedIndex !== prevFocus;
@@ -799,15 +789,10 @@ export function selection<T extends VListItem = VListItem>(
         // Using the engine total under carousel walked every lap and wrapped.
         const total = nav.total ? nav.total() : getTotalFn();
         if (total === 0) return;
-        const stuck = state.focusedIndex;
         moveFocus(state, delta, total, resolvedConfig.reverse);
         if (isGHFn || isDisabled) {
-          const next = skipHeaders(state.focusedIndex, delta, total);
-          if (next < 0) {
-            state.focusedIndex = stuck;
-            return;
-          }
-          state.focusedIndex = next;
+          state.focusedIndex = skipHeaders(state.focusedIndex, delta, total);
+          if (state.focusedIndex < 0) return;
         }
         atLayout(state.focusedIndex, false);
         // Selection first so a synchronous reveal render already has the
