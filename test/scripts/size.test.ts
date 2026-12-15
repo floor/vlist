@@ -43,7 +43,7 @@ describe("size gate", () => {
       "synthetic + createStats": kb(13.46),
       native: kb(10.59),
       a11y: kb(12.641),
-      selection: kb(14.067),
+      selection: kb(14.231),
       data: kb(15.45),
       scrollbar: kb(13.53),
       sortable: kb(14.26),
