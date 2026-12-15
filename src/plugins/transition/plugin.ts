@@ -112,13 +112,34 @@ export function transition<T extends VListItem = VListItem>(
       // ── Animated removeItem ──────────────────────────────────
 
       if (removeTiming) {
+        const captureFocus = (): ((domOnly?: boolean) => void) => {
+          const active = (dom.root.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement | null;
+          const row = active && active !== dom.content && dom.content.contains(active)
+            ? active.closest?.("[data-index]") as HTMLElement | null
+            : null;
+          const domIdx = row ? parseInt(row.dataset?.index ?? "-1", 10) : -1;
+          const fromChild = row !== null && active !== row;
+          const getFocused = ctx.hooks.get("_getFocusedIndex") as (() => number) | undefined;
+          const vIdx = getFocused ? getFocused() : -1;
+          return (domOnly?: boolean): void => {
+            const t = state.totalItems;
+            if (t <= 0) return;
+            if (!domOnly && vIdx >= 0) {
+              const next = ctx.items.at(Math.min(vIdx, t - 1));
+              const focusById = ctx.hooks.get("_focusById") as ((id: string | number, kb?: boolean | "preserve") => void) | undefined;
+              if (next && focusById) focusById(next.id, "preserve");
+            }
+            if (domIdx >= 0) {
+              const el = dom.renderedElement(Math.min(domIdx, t - 1));
+              if (el) ((fromChild ? el.querySelector<HTMLElement>("button,[href],input,select,textarea,[tabindex]") : null) ?? el).focus();
+            }
+          };
+        };
+
         const removeItem = (id: string | number): boolean => {
           if (removePending) removePending();
 
-          const active = typeof document !== "undefined" ? document.activeElement : null;
-          const focIdx = active && dom.content.contains(active)
-            ? parseInt((active as HTMLElement).dataset?.index ?? "-1", 10)
-            : -1;
+          const restoreFocus = captureFocus();
 
           const found = findById(id);
           const layoutIndex = found.layoutIndex;
@@ -133,10 +154,7 @@ export function transition<T extends VListItem = VListItem>(
             ctx.render.force();
             commitStyles();
             emitter.emit("data:change", { type: "remove", id });
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
+            restoreFocus();
             emitter.emit("remove:end", { id });
             return true;
           }
@@ -160,6 +178,7 @@ export function transition<T extends VListItem = VListItem>(
           ctx.render.force();
           commitStyles();
           emitter.emit("data:change", { type: "remove", id });
+          restoreFocus();
 
           const scrollDelta = oldScroll - scroll.getPixelEquivalent();
 
@@ -205,10 +224,7 @@ export function transition<T extends VListItem = VListItem>(
             for (const a of animations) {
               if (a.playState !== "finished") a.cancel();
             }
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
+            restoreFocus(true);
             emitter.emit("remove:end", { id });
           };
 
@@ -228,10 +244,7 @@ export function transition<T extends VListItem = VListItem>(
           if (removePending) removePending();
           if (addPending) addPending();
 
-          const active = typeof document !== "undefined" ? document.activeElement : null;
-          const focIdx = active && dom.content.contains(active)
-            ? parseInt((active as HTMLElement).dataset?.index ?? "-1", 10)
-            : -1;
+          const restoreFocus = captureFocus();
 
           const targets: Array<{
             id: string | number;
@@ -301,12 +314,9 @@ export function transition<T extends VListItem = VListItem>(
           for (const rid of removedIds) {
             emitter.emit("data:change", { type: "remove", id: rid });
           }
+          restoreFocus();
 
           if (clones.length === 0) {
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
             for (const rid of removedIds) emitter.emit("remove:end", { id: rid });
             return removedIds.length;
           }
@@ -360,10 +370,7 @@ export function transition<T extends VListItem = VListItem>(
             for (const a of animations) {
               if (a.playState !== "finished") a.cancel();
             }
-            if (focIdx >= 0) {
-              const t = state.totalItems;
-              if (t > 0) ctx.dom.renderedElement(Math.min(focIdx, t - 1))?.focus();
-            }
+            restoreFocus(true);
             for (const rid of removedIds) emitter.emit("remove:end", { id: rid });
           };
 
