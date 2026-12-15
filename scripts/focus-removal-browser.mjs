@@ -31,6 +31,21 @@ window.ready=true;
 const server = Bun.serve({ port: 0, fetch(req) {
   const path = new URL(req.url).pathname;
   if (path === "/") return new Response(html, { headers: { "Content-Type": "text/html" } });
+  if (path === "/shadow") return new Response(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<button id="outside">Outside</button><div id="host"></div>
+<script type="module">
+import {createVList,a11y,selection} from '/index.js';
+const params = new URLSearchParams(location.search);
+const css = await (await fetch('/vlist.css')).text();
+const host = document.getElementById('host');
+const shadow = host.attachShadow({ mode: 'open' });
+const style = document.createElement('style'); style.textContent = css; shadow.append(style);
+const container = document.createElement('div'); container.style.cssText = 'width:480px;height:320px'; shadow.append(container);
+const sibling = document.createElement('button'); sibling.id = 'sibling'; sibling.textContent = 'Sibling'; shadow.append(sibling);
+const cell = row => { const el=document.createElement('span'); el.tabIndex=0; el.textContent='Row '+row.id; return el; };
+window.list = createVList({ container, items: Array.from({length:5000},(_,id)=>({id})), item:{height:48,template:cell} }, [(params.get('owner')==='selection'?selection:a11y)()]);
+window.shadow = shadow; window.host = host; window.ready = true;
+</script>`, { headers: { "Content-Type": "text/html" } });
   if (["/index.js", "/vlist.css", "/vlist-table.css"].includes(path)) return new Response(Bun.file(`${root}/dist${path}`));
   return new Response("Not found", { status: 404 });
 } });
@@ -131,6 +146,43 @@ try {
     console.log('PASS original table + a11y({keyboard:false}): grid root focus, no pageerror');
   } catch (error) { failures++; console.error(error.stack ?? String(error)); }
   finally { await page.close(); }
+  // Open ShadowRoot: an unrelated content mutation while a row is focused must
+  // not disconnect retainFocus (doc.activeElement is the host, not the row),
+  // and later removal must recover focus inside the shadow root without
+  // stealing focus moved to a shadow sibling or light-DOM control.
+  for (const owner of ["a11y", "selection"]) {
+    const spage = await browser.newPage();
+    const serrors = [];
+    spage.on("pageerror", e => serrors.push(e.stack ?? String(e)));
+    try {
+      await spage.goto(`http://localhost:${server.port}/shadow?owner=${owner}`);
+      await spage.waitForFunction(() => window.ready);
+      const res = await spage.evaluate(async () => {
+        const content = window.shadow.querySelector('.vlist-content');
+        const span = content.querySelector('span[tabindex]');
+        span.focus();
+        window.list.scrollToIndex(1, 'start');
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const stillFocused = window.shadow.activeElement === span && content.contains(span);
+        window.list.scrollToIndex(4999, 'center');
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const recovered = !span.isConnected && window.shadow.activeElement === content && document.activeElement === window.host;
+        window.list.scrollToIndex(0, 'start');
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const span2 = content.querySelector('span[tabindex]');
+        span2.focus();
+        window.list.scrollToIndex(4999, 'center');
+        const sibling = window.shadow.getElementById('sibling');
+        sibling.focus();
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const noTheft = window.shadow.activeElement === sibling && document.activeElement === window.host;
+        return { stillFocused, recovered, noTheft };
+      });
+      assert(res.stillFocused && res.recovered && res.noTheft && serrors.length === 0, `${owner}/shadow: ${JSON.stringify(res)} ${serrors.join('\n')}`);
+      console.log(`PASS ${owner}/shadow ${JSON.stringify(res)}`);
+    } catch (error) { failures++; console.error(`FAIL ${owner}/shadow: ${error.stack ?? error}`); }
+    finally { await spage.close(); }
+  }
   assert.equal(failures, 0, `${failures} focus-removal scenarios failed`);
   console.log('PASS focus-removal: all layouts, both owners, keyboard and no-theft controls');
 } finally { await browser.close(); server.stop(); }
