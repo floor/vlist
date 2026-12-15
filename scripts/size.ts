@@ -223,8 +223,9 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // #588: captureFocus preserves virtual (_getFocusedId) and shadow-aware DOM
   // focus on item removal without stealing focus in finalize(); it also reads
   // _getIndexById/_getTotal (data() rows live in dataManager) and clamps DOM
-  // focus by the groups layout total. Measured 13128 B gzipped; +1% is
-  // 13259.28, so the pin moves from kb(12.85) (13158) to kb(12.95) (13260).
+  // focus by the groups layout total. Measured 13128 B gzipped (unchanged
+  // after #586/#587 merged); +1% is 13259.28, so the pin moves from main's
+  // kb(12.61) (12912) to kb(12.95) (13260).
   transition: kb(12.95),
   // #550 core inset: measured 12814 B gzipped. +1% is 12942.14, so the pin is
   // the smallest kb() value at or above it. #550 core inset.
