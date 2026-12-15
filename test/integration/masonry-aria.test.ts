@@ -85,7 +85,7 @@ describe("masonry — listbox semantics", () => {
       expect(fixture.row.getAttribute("role")).toBe("option");
       expect(fixture.row.getAttribute("aria-setsize")).toBe("100");
       expect(fixture.row.getAttribute("aria-posinset")).toBe("1");
-      expect(fixture.row.id).toBe("vlist-item-0");
+      expect(fixture.row.id).toMatch(/^vlist-\d+-item-0$/);
     } finally {
       fixture.dispose();
     }

@@ -47,7 +47,7 @@ export function a11y<T extends VListItem = VListItem>(
       const sizeCache = ctx.sizes.cache;
       const engineState = ctx.getState();
       const emitter = ctx.emitter;
-      const classPrefix = config.classPrefix;
+      const itemIdPrefix = `${config.idPrefix}-item-`;
       const liveRegion = dom.liveRegion;
       // The element that takes focus — the content when enableListbox() could
       // give it a tabindex, the root otherwise (a table's content is a
@@ -72,7 +72,7 @@ export function a11y<T extends VListItem = VListItem>(
       const setActive = (li: number): void => {
         activeLayoutIdx = li;
         activeAttached = li >= 0;
-        if (activeAttached) dom.content.setAttribute("aria-activedescendant", activeId = `${classPrefix}-item-${li}`);
+        if (activeAttached) dom.content.setAttribute("aria-activedescendant", activeId = itemIdPrefix + li);
         else { activeId = ""; dom.content.removeAttribute("aria-activedescendant"); }
       };
 

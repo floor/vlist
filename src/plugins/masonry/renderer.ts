@@ -315,13 +315,7 @@ export const createMasonryRenderer = <T extends VListItem = VListItem>(
     element.dataset.lane = String(placement.lane);
     if (!isGH) markPlaceholder(element, null, itemId);
 
-    if (isGH) {
-      element.setAttribute("role", "presentation");
-      element.removeAttribute("aria-selected");
-      element.removeAttribute("aria-setsize");
-      element.removeAttribute("aria-posinset");
-      element.removeAttribute("id");
-    } else if (isInteractive) {
+    if (!isGH && isInteractive) {
       element.setAttribute("role", "option");
       element.ariaSelected = String(isSelected);
       if (ariaIdPrefix) {
@@ -338,7 +332,7 @@ export const createMasonryRenderer = <T extends VListItem = VListItem>(
         element.setAttribute("aria-posinset", String(posInSet));
       }
     } else {
-      element.setAttribute("role", "listitem");
+      element.setAttribute("role", isGH ? "presentation" : "listitem");
       element.removeAttribute("aria-selected");
       element.removeAttribute("aria-setsize");
       element.removeAttribute("aria-posinset");
@@ -349,8 +343,7 @@ export const createMasonryRenderer = <T extends VListItem = VListItem>(
     applySizeStyles(element, placement);
 
     // Apply template
-    const result = template(item, itemIndex, state);
-    applyTemplate(element, result);
+    applyTemplate(element, template(item, itemIndex, state));
 
     // Apply state classes and position
     applyClasses(element, isSelected, isFocused);
