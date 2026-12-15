@@ -18,6 +18,9 @@ import { createVList } from "../../src/core/create";
 import { a11y } from "../../src/plugins/a11y";
 import { selection } from "../../src/plugins/selection";
 import { transition } from "../../src/plugins/transition";
+import { data } from "../../src/plugins/data";
+import { groups } from "../../src/plugins/groups";
+import type { VListAdapter } from "../../src/types";
 
 interface Row {
   id: number;
@@ -300,6 +303,187 @@ describe("transition() — focus survives removing the focused item", () => {
       container.remove();
     }
   });
+
+  it.serial("data() adapter: removing the last focused item updates aria-activedescendant to a live loaded row", async () => {
+    const container = createContainer({ width: 300, height: 300 });
+    const rows = makeRows(5);
+    const adapter: VListAdapter<Row> = {
+      read: ({ offset, limit }) => Promise.resolve({ items: rows.slice(offset, offset + limit), total: rows.length }),
+    };
+    const list = createVList(
+      { container, item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
+      [a11y(), transition({ remove: { duration: 10 } }), data({ adapter, total: rows.length })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      content.focus();
+      fireKey(content, "End");
+      await settle();
+
+      const beforeId = content.getAttribute("aria-activedescendant");
+      expect(beforeId).toBeTruthy();
+      expect(container.querySelector(`[id="${beforeId}"]`)?.getAttribute("data-id")).toBe("4");
+
+      list.removeItem(4);
+      await settle();
+
+      const afterId = content.getAttribute("aria-activedescendant");
+      expect(afterId).toBeTruthy();
+      const activeRow = container.querySelector(`[id="${afterId}"]`);
+      expect(activeRow).not.toBeNull();
+      expect(activeRow?.getAttribute("data-id")).toBe("3");
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
+
+  it.serial("data() adapter with selection(): removing the last focused item points aria-activedescendant at a live row, not the removed id", async () => {
+    const container = createContainer({ width: 300, height: 300 });
+    const rows = makeRows(5);
+    const adapter: VListAdapter<Row> = {
+      read: ({ offset, limit }) => Promise.resolve({ items: rows.slice(offset, offset + limit), total: rows.length }),
+    };
+    const list = createVList(
+      { container, item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
+      [selection({ mode: "single" }), transition({ remove: { duration: 10 } }), data({ adapter, total: rows.length })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      content.focus();
+      fireKey(content, "End");
+      await settle();
+
+      const beforeId = content.getAttribute("aria-activedescendant");
+      expect(beforeId).toBeTruthy();
+      expect(container.querySelector(`[id="${beforeId}"]`)?.getAttribute("data-id")).toBe("4");
+
+      list.removeItem(4);
+      await settle();
+
+      const afterId = content.getAttribute("aria-activedescendant");
+      expect(afterId).toBeTruthy();
+      const activeRow = container.querySelector(`[id="${afterId}"]`);
+      expect(activeRow).not.toBeNull();
+      expect(activeRow?.getAttribute("data-id")).toBe("3");
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
+
+  it.serial("data() adapter with selection(): removing an unrelated earlier item keeps focus on the same item", async () => {
+    const container = createContainer({ width: 300, height: 300 });
+    const rows = makeRows(5);
+    const adapter: VListAdapter<Row> = {
+      read: ({ offset, limit }) => Promise.resolve({ items: rows.slice(offset, offset + limit), total: rows.length }),
+    };
+    const list = createVList(
+      { container, item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
+      [selection({ mode: "single" }), transition({ remove: { duration: 10 } }), data({ adapter, total: rows.length })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      content.focus();
+      fireKey(content, "Home");
+      fireKey(content, "ArrowDown");
+      fireKey(content, "ArrowDown");
+      await settle();
+      const beforeId = content.getAttribute("aria-activedescendant");
+      expect(container.querySelector(`[id="${beforeId}"]`)?.getAttribute("data-id")).toBe("2");
+
+      list.removeItem(0);
+      await settle();
+
+      const afterId = content.getAttribute("aria-activedescendant");
+      const activeRow = container.querySelector(`[id="${afterId}"]`);
+      expect(activeRow?.getAttribute("data-id")).toBe("2");
+      expect(activeRow?.getAttribute("data-index")).toBe("1");
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
+
+  it.serial("groups(): removing the focused row recovers focus to the replacement row in layout space, not a data-count clamp", async () => {
+    const container = createContainer({ width: 300, height: 400 });
+    const groupCfg = {
+      getGroupForIndex: (i: number) => (i < 3 ? "A" : "B"),
+      headerHeight: 30,
+      headerTemplate: (key: string) => `<div>${key}</div>`,
+    };
+    const list = createVList(
+      {
+        container,
+        items: makeRows(5),
+        item: { height: 40, template: (item: Row) => `<button class="del">Delete ${item.id}</button>` },
+      },
+      [groups(groupCfg), transition({ remove: { duration: 10 } })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      // Layout rows: 0:header A, 1..3: items 0..2, 4:header B, 5: item 3, 6: item 4
+      const row4 = content.querySelector<HTMLElement>('[data-id="4"]')!;
+      expect(row4.getAttribute("data-index")).toBe("6");
+      const btn4 = row4.querySelector<HTMLButtonElement>("button.del")!;
+      btn4.focus();
+      expect(document.activeElement).toBe(btn4);
+
+      list.removeItem(4);
+      await settle();
+
+      // After removal the data count is 4 but the last layout row is index 5
+      // (item 3); clamping data-index 6 by the data count lands on row 3 (item 2).
+      const active = document.activeElement as HTMLElement | null;
+      const row = active?.closest?.("[data-index]");
+      expect(row?.getAttribute("data-id")).toBe("3");
+      expect(row?.getAttribute("data-index")).toBe("5");
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
+
+  it.serial("groups(): removing the last focused item clamps in data space, not by the layout count with headers", async () => {
+    const container = createContainer({ width: 300, height: 300 });
+    const groupCfg = {
+      getGroupForIndex: (i: number) => (i < 3 ? "A" : "B"),
+      headerHeight: 30,
+      headerTemplate: (key: string) => `<div>${key}</div>`,
+    };
+    const list = createVList(
+      { container, items: makeRows(5), item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
+      [groups(groupCfg), selection({ mode: "single" }), transition({ remove: { duration: 10 } })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      content.focus();
+      fireKey(content, "End");
+      await settle();
+
+      const beforeId = content.getAttribute("aria-activedescendant");
+      expect(beforeId).toBeTruthy();
+      expect(container.querySelector(`[id="${beforeId}"]`)?.getAttribute("data-id")).toBe("4");
+
+      list.removeItem(4);
+      await settle();
+
+      const afterId = content.getAttribute("aria-activedescendant");
+      expect(afterId).toBeTruthy();
+      const activeRow = container.querySelector(`[id="${afterId}"]`);
+      expect(activeRow).not.toBeNull();
+      expect(activeRow?.getAttribute("data-id")).toBe("3");
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
+
   it.serial("Shadow root: finalize() does not steal focus back when the user moved to light DOM during the animation", async () => {
     const origAnimate = HTMLElement.prototype.animate;
     const finishAnims: Array<() => void> = [];

@@ -138,26 +138,47 @@ export function transition<T extends VListItem = VListItem>(
           const domIdx = row ? parseInt(row.dataset?.index ?? "-1", 10) : -1;
           const fromChild = row !== null && active !== row;
           const focId = (ctx.hooks.get("_getFocusedId") as (() => string | number | undefined) | undefined)?.();
-          const findIdx = (): number => ctx.items.all().findIndex((it) => it.id === focId);
-          const vIdx = focId !== undefined ? findIdx() : -1;
+          const findIdx = (): number => {
+            if (focId === undefined) return -1;
+            // data() keeps its rows in dataManager, so ctx.items.all() is empty
+            // there; its _getIndexById is the data-space lookup. Plain lists and
+            // groups() fall back to the raw items array.
+            const indexById = ctx.hooks.get("_getIndexById") as ((id: string | number) => number) | undefined;
+            return indexById ? indexById(focId) : ctx.items.all().findIndex((it) => it.id === focId);
+          };
+          const vIdx = findIdx();
           return (domOnly?: boolean): void => {
-            const t = state.totalItems;
+            const doc = dom.root.ownerDocument;
+            // Virtual focus is data-space: _getTotal excludes group headers
+            // and data() reports the real count, while state.totalItems counts
+            // layout entries under table() (and filtered rows under search()).
+            const dataTotal = (ctx.hooks.get("_getTotal") as (() => number) | undefined)?.() ?? state.totalItems;
             if (!domOnly && focId !== undefined) {
-              if (t <= 0) dom.content.removeAttribute("aria-activedescendant");
+              if (dataTotal <= 0) dom.content.removeAttribute("aria-activedescendant");
               else {
                 const focusById = ctx.hooks.get("_focusById") as ((id: string | number, kb?: boolean | "preserve") => void) | undefined;
-                const target = findIdx() >= 0 ? focId : ctx.items.at(Math.min(vIdx, t - 1))?.id;
+                const cur = findIdx();
+                const at = Math.min(cur >= 0 ? cur : vIdx, dataTotal - 1);
+                // groups() in table mode re-points ctx.items.at at layout entries
+                // (headers included); everything else reads it in data space.
+                const layoutAware = !!ctx.hooks.get("_getItemAtLayout");
+                const target = cur >= 0 ? focId : ctx.items.at(layoutAware ? dataToLayout(at) : at)?.id;
                 if (focusById && target !== undefined) focusById(target, "preserve");
               }
             }
-            if (domIdx >= 0 && t > 0) {
+            if (domIdx >= 0) {
+              // DOM focus is layout-space (data-index), and under groups()
+              // state.totalItems is the data count; the layout total counts
+              // headers too.
+              const gl = (ctx.hooks.get("getGroupLayout") as (() => { totalEntries?: number }) | undefined)?.();
+              const layoutTotal = typeof gl?.totalEntries === "number" ? gl.totalEntries : state.totalItems;
+              if (layoutTotal <= 0) return;
               // In a shadow root, activeElement is null whenever focus is
               // outside the tree (light DOM or another shadow host); fall back
               // to the document so focus the user moved is not stolen back.
-              const doc = dom.root.ownerDocument;
               const cur = root.activeElement ?? doc.activeElement;
               if (cur && cur !== doc.body) return;
-              const el = dom.renderedElement(Math.min(domIdx, t - 1));
+              const el = dom.renderedElement(Math.min(domIdx, layoutTotal - 1));
               if (el) ((fromChild ? el.querySelector<HTMLElement>(":is(button,input,select,textarea):not(:disabled),[href],[tabindex]:not([tabindex='-1'])") : null) ?? el).focus();
             }
           };

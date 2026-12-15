@@ -41,6 +41,9 @@ const KNOWN_DEPS: Partial<Record<PluginName, readonly PluginName[]>> = {
   // It also subscribes to data's load:end event to claim its placeholder ids
   // for every loaded item — the event name is a string, no import either.
   selection: ["groups", "data"],
+  // transition does a dynamic hooks.get("getGroupLayout") lookup to clamp DOM
+  // focus in layout space (headers included) — string only, no import.
+  transition: ["groups"],
   // groups does dynamic getMethod lookups for grid/masonry — string only, no import
   groups: ["grid", "masonry"],
 };
@@ -213,11 +216,11 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   page: kb(11.664),
   snapshots: kb(11.75),
   // #588: captureFocus preserves virtual (_getFocusedId) and shadow-aware DOM
-  // focus on item removal without stealing focus in finalize(). Measured
-  // 13027 B gzipped (+214 B over 12813 B on main after #589); +1% is 13157.27,
-  // so the pin moves from kb(12.61) (12912) to kb(12.85) (13158) per lead
-  // decision (Achilles).
-  transition: kb(12.85),
+  // focus on item removal without stealing focus in finalize(); it also reads
+  // _getIndexById/_getTotal (data() rows live in dataManager) and clamps DOM
+  // focus by the groups layout total. Measured 13128 B gzipped; +1% is
+  // 13259.28, so the pin moves from kb(12.85) (13158) to kb(12.95) (13260).
+  transition: kb(12.95),
   // #550 core inset: measured 12814 B gzipped. +1% is 12942.14, so the pin is
   // the smallest kb() value at or above it. #550 core inset.
   autosize: kb(12.64),
