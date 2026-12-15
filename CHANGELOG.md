@@ -15,6 +15,12 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 - `selection()` and `a11y()` take `isDisabled(item, index)`. A disabled item is never selected or made the active option: click, arrow keys, Home, End, Page Up/Down, a Shift-range, `selectAll()`, and `select()` all skip it. `index` is the data index. The predicate runs on that attempt, not while scrolling. The plugins do not set `aria-disabled`. When every item is disabled, nothing is selected and no option becomes active.
 
+### Fixed
+
+- **transition, sortable**: Exit animation clones and drag ghost clones now strip `id` (from the clone and all descendants) and `role`, and set `aria-hidden="true"` and `inert`, so document IDs stay unique and cloned controls cannot receive focus during animations or drags.
+
+- **a11y**: Row DOM IDs are now unique per `createVList()` instance (`${classPrefix}-${n}-item-${index}` instead of `${classPrefix}-item-${index}`), so multiple lists on the same page no longer emit duplicate IDs or cross-wire `aria-activedescendant` across `a11y()`, `selection()`, `grid()`, `groups()`, `masonry()`, `table()`, `tree()`, and wrap-mode folds.
+
 ## [3.11.1] - 2026-12-14
 
 The table is back to its 3.9.0 behaviour: a dragged column keeps every cell under its header.

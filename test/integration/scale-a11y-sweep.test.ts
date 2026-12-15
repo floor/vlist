@@ -77,17 +77,18 @@ describe("1M rows (synthetic compression) + a11y() — End/Home & focus across c
 
       // Jump to End of 1,000,000-row compressed list (index 999,999 at 47,999,600px).
       press("End");
-      expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-999999");
-      expect(container.querySelector("#vlist-item-999999")?.classList.contains("vlist-item--focused")).toBe(true);
+      const endActiveId = content.getAttribute("aria-activedescendant");
+      expect(endActiveId).toMatch(/^vlist-\d+-item-999999$/);
+      expect(container.querySelector(`#${endActiveId}`)?.classList.contains("vlist-item--focused")).toBe(true);
 
       // Shrink from 1,000,000 rows (synthetic) to 100 rows (native decompression).
       list.setItems(items100);
       await tick(200);
 
       // Focus must survive decompression by clamping to the new last item (index 99),
-      // rather than stranding aria-activedescendant="vlist-item-999999" on a nonexistent element.
+      // rather than stranding aria-activedescendant="vlist-N-item-999999" on a nonexistent element.
       const activeId = content.getAttribute("aria-activedescendant");
-      expect(activeId).toBe("vlist-item-99");
+      expect(activeId).toMatch(/^vlist-\d+-item-99$/);
       expect(container.querySelector(`#${activeId}`)).not.toBeNull();
       expect(container.querySelector(".vlist-item--focused")?.getAttribute("data-index")).toBe("99");
     } finally {

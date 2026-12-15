@@ -375,6 +375,7 @@ export function selection<T extends VListItem = VListItem>(
       ctx.dom.enableListbox();
 
       const classPrefix = resolvedConfig.classPrefix;
+      const itemIdPrefix = `${resolvedConfig.idPrefix}-item-`;
 
       ctx.render.setStateFn((index: number, is: { selected: boolean; focused: boolean }): void => {
         resolveOnce(ctx);
@@ -487,7 +488,7 @@ export function selection<T extends VListItem = VListItem>(
         if (!el && all.length > 0) el = all[0] as HTMLElement;
         // A regroup paints the focused row after this lookup. An empty id is
         // the header still sitting at the new index, not the committed item.
-        dom.content.setAttribute("aria-activedescendant", el?.id || `${classPrefix}-item-${index}`);
+        dom.content.setAttribute("aria-activedescendant", el?.id || itemIdPrefix + index);
       };
 
       const restoringFocus = retainFocus(ctx, (): void => {
