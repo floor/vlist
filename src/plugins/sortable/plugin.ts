@@ -149,6 +149,14 @@ export function sortable<T extends VListItem = VListItem>(
     const clone = sourceEl.cloneNode(true) as HTMLElement;
     clone.className = `${classPrefix}-item ${ghostClass}`;
     clone.removeAttribute("data-index");
+    clone.removeAttribute("data-id");
+    clone.removeAttribute("id");
+    clone.removeAttribute("role");
+    clone.removeAttribute("aria-selected");
+    clone.setAttribute("aria-hidden", "true");
+    clone.setAttribute("inert", "");
+    const withId = clone.querySelectorAll("[id]");
+    for (let i = 0; i < withId.length; i++) withId[i]!.removeAttribute("id");
     clone.style.cssText =
       `position:absolute;left:0;top:0;pointer-events:none;z-index:10000;width:${rect.width}px;` +
       `height:${rect.height}px;transition:none;will-change:transform`;
