@@ -14,6 +14,7 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 ### Fixed
 
 - **a11y**: `retainFocus` now reads `activeElement` from the list's own root node (`dom.root.getRootNode()`) instead of `ownerDocument`, so focus recovery when a focused row is removed works inside open shadow roots without stealing focus moved to another element inside or outside the shadow tree.
+- **transition, sortable**: Exit animation clones and drag ghost clones now strip `id` (from the clone and all descendants) and `role`, and set `aria-hidden="true"` and `inert`, so document IDs stay unique and cloned controls cannot receive focus during animations or drags.
 - **a11y**: Row DOM IDs are now unique per `createVList()` instance (`${classPrefix}-${n}-item-${index}` instead of `${classPrefix}-item-${index}`), so multiple lists on the same page no longer emit duplicate IDs or cross-wire `aria-activedescendant` across `a11y()`, `selection()`, `grid()`, `groups()`, `masonry()`, `table()`, `tree()`, and wrap-mode folds.
 
 ## [3.11.1] - 2026-12-14
