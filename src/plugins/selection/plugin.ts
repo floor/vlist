@@ -118,15 +118,14 @@ export function selection<T extends VListItem = VListItem>(
   let resolved = false;
   let onCommitFn: (() => void) | null = null;
 
-  function resolveOnce(ctx: PluginContext<T>): void {
+  function resolveOnce(ctx: PluginContext<T>, latch = true): void {
     if (resolved) return;
-    resolved = true;
+    if (latch) resolved = true;
     l2dFn = (ctx.hooks.get("_layoutToDataIndex") as typeof l2dFn) ?? null;
     d2lFn = (ctx.hooks.get("_dataToLayoutIndex") as typeof d2lFn) ?? null;
     isGHFn = (ctx.hooks.get("_isGroupHeader") as typeof isGHFn) ?? null;
     sivFn = (ctx.hooks.get("_scrollItemIntoView") as typeof sivFn) ?? null;
     loadedItemFn = (ctx.hooks.get("_getLoadedItem") as typeof loadedItemFn) ?? null;
-    indexByIdFn = (ctx.hooks.get("_getIndexById") as typeof indexByIdFn) ?? null;
     const dataTotal = ctx.hooks.get("_getTotal") as (() => number) | undefined;
     if (dataTotal) getDataTotalFn = dataTotal;
     const gl = ctx.hooks.get("getGroupLayout") as (() => { totalEntries: number }) | undefined;
@@ -140,7 +139,6 @@ export function selection<T extends VListItem = VListItem>(
     l2dFn ? l2dFn(layoutIdx) : layoutIdx;
 
   let loadedItemFn: ((i: number) => T | undefined) | null = null;
-  let indexByIdFn: ((id: string | number) => number) | null = null;
   const getItemByDataIndex = (dataIndex: number): T | undefined => {
     if (loadedItemFn) return loadedItemFn(dataIndex);
     return getItems()[dataIndex];
@@ -162,17 +160,10 @@ export function selection<T extends VListItem = VListItem>(
 
   const disabledId = (id: string | number): boolean => {
     if (!isDisabled) return false;
-    // data() leaves ctx.items.all() empty. The id index is the one that store
-    // publishes; an id it has not loaded yet is not refused.
-    if (indexByIdFn) {
-      const i = indexByIdFn(id);
-      if (i >= 0) {
-        const item = getItemByDataIndex(i);
-        return !!item && isDisabled(item, i);
-      }
+    for (let i = 0, n = getDataTotalFn(); i < n; i++) {
+      const item = getItemByDataIndex(i);
+      if (item?.id === id) return isDisabled(item, i);
     }
-    const items = getItems();
-    for (let i = 0; i < items.length; i++) if (items[i]?.id === id) return isDisabled(items[i]!, i);
     return false;
   };
 
@@ -183,18 +174,20 @@ export function selection<T extends VListItem = VListItem>(
    * the chunk arrives, instead of being dropped. No-op when the index names no
    * item at all: past the data total, or with no async store.
    */
+  const pick = (id: string | number, toggle: boolean, item?: T): void => {
+    if (toggle && state.selected.has(id)) doDeselect(id);
+    else addSel(id, item);
+  };
+
   const atLayout = (layoutIdx: number, toggle: boolean): void => {
     const di = toDataIndex(layoutIdx);
     const item = di >= 0 ? getItemByDataIndex(di) : undefined;
     if (item) {
-      toggle ? doToggle(item.id, item) : doSelect(item.id, item);
+      if (!isDisabled?.(item, di)) pick(item.id, toggle, item);
       return;
     }
-    if (!loadedItemFn) return;
-    if (di < 0 || di >= getDataTotalFn()) return;
-    const ph = PLACEHOLDER_ID_PREFIX + di;
-    if (toggle && state.selected.has(ph)) doDeselect(ph);
-    else doSelect(ph);
+    if (!loadedItemFn || di < 0 || di >= getDataTotalFn()) return;
+    pick(PLACEHOLDER_ID_PREFIX + di, toggle);
   };
 
   /**
@@ -240,11 +233,14 @@ export function selection<T extends VListItem = VListItem>(
 
   // ── Selection mutations (keep Set + item cache in sync) ────────
 
-  function doSelect(id: string | number, item?: T): void {
-    if (disabledId(id)) return;
+  function addSel(id: string | number, item?: T): void {
     if (mode === "single") doClear();
     state.selected.add(id);
     if (item) selectedItemCache.set(id, item);
+  }
+
+  function doSelect(id: string | number, item?: T): void {
+    if (!disabledId(id)) addSel(id, item);
   }
 
   function doToggle(id: string | number, item?: T): void {
@@ -262,19 +258,35 @@ export function selection<T extends VListItem = VListItem>(
     selectedItemCache.delete(id);
   }
 
+  function claimOrDrop(di: number, item: T): boolean {
+    const id = item.id;
+    const ph = PLACEHOLDER_ID_PREFIX + di;
+    if (isDisabled && (state.selected.has(id) || state.selected.has(ph)) && isDisabled(item, di)) {
+      doDeselect(id);
+      doDeselect(ph);
+      return false;
+    }
+    if (claimPlaceholderSelection(state.selected, di, id)) {
+      selectedItemCache.delete(ph);
+      selectedItemCache.set(id, item);
+      return true;
+    }
+    return state.selected.has(id);
+  }
+
   function doSelectRange(fromLayout: number, toLayout: number): void {
     const start = Math.min(fromLayout, toLayout);
     const end = Math.max(fromLayout, toLayout);
     for (let i = start; i <= end; i++) {
       if (isGHFn?.(i)) continue;
-      const item = getDataItemAtLayout(i);
+      const di = toDataIndex(i);
+      const item = di >= 0 ? getItemByDataIndex(di) : undefined;
       if (item) {
-        if (disabledAtLayout(i)) continue;
+        if (isDisabled?.(item, di)) continue;
         state.selected.add(item.id);
         selectedItemCache.set(item.id, item);
-      } else if (loadedItemFn) {
-        const di = toDataIndex(i);
-        if (di >= 0) state.selected.add(PLACEHOLDER_ID_PREFIX + di);
+      } else if (loadedItemFn && di >= 0) {
+        state.selected.add(PLACEHOLDER_ID_PREFIX + di);
       }
     }
   }
@@ -357,9 +369,9 @@ export function selection<T extends VListItem = VListItem>(
       getTotalFn = () => engineState.totalItems;
       getDataTotalFn = () => engineState.totalItems;
       if (initial && isDisabled) {
-        // data() has already registered its id lookup (priority 20). Items
-        // that are not loaded yet stay; load:end drops them once they resolve.
-        resolveOnce(ctx);
+        // data() has already registered its store (priority 20); do not latch
+        // resolved so higher-priority plugins (e.g. search at 55) are still seen.
+        resolveOnce(ctx, false);
         for (let n = 0; n < initial.length; n++) if (disabledId(initial[n]!)) state.selected.delete(initial[n]!);
       }
 
@@ -386,21 +398,10 @@ export function selection<T extends VListItem = VListItem>(
         resolveOnce(ctx);
         if (state.selected.size > 0) {
           const di = toDataIndex(index);
-          const item = di >= 0 ? getDataItemAtLayout(index) : undefined;
-          const id = item?.id;
-          if (id !== undefined) {
-            if (state.selected.has(id)) {
-              is.selected = true;
-            } else if (claimPlaceholderSelection(state.selected, di, id)) {
-              is.selected = true;
-              selectedItemCache.delete(PLACEHOLDER_ID_PREFIX + di);
-              selectedItemCache.set(id, item as T);
-            } else {
-              is.selected = false;
-            }
-          } else {
-            is.selected = loadedItemFn !== null && di >= 0 && state.selected.has(PLACEHOLDER_ID_PREFIX + di);
-          }
+          const item = di >= 0 ? getItemByDataIndex(di) : undefined;
+          is.selected = item
+            ? claimOrDrop(di, item)
+            : (loadedItemFn !== null && di >= 0 && state.selected.has(PLACEHOLDER_ID_PREFIX + di));
         } else {
           is.selected = false;
         }
@@ -587,39 +588,39 @@ export function selection<T extends VListItem = VListItem>(
           let skipStep = 0;
           let skipTotal = total;
 
-          if (nav.navigate && (event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight" || event.key === "PageUp" || event.key === "PageDown" || event.key === "Home" || event.key === "End")) {
+          const k = event.key;
+          const isVert = k === "ArrowUp" || k === "ArrowDown";
+          const isArrow = isVert || k === "ArrowLeft" || k === "ArrowRight";
+          const isPage = k === "PageUp" || k === "PageDown";
+          const isX = resolvedConfig.axis.primary === "x";
+
+          if (nav.navigate && (isArrow || isPage || k === "Home" || k === "End")) {
             const navTotal = nav.total ? nav.total() : total;
             skipTotal = navTotal;
-            const next = nav.navigate(state.focusedIndex, event.key, navTotal);
+            const next = nav.navigate(state.focusedIndex, k, navTotal);
             if (next !== state.focusedIndex) {
               state.focusedIndex = Math.max(0, Math.min(next, navTotal - 1));
             }
             state.focusVisible = true;
             handled = true;
             if (isDisabled) {
-              const sign = event.key === "ArrowUp" || event.key === "ArrowLeft" || event.key === "PageUp" || event.key === "Home" ? -1 : 1;
-              if (event.key === "Home" || event.key === "End") skipStep = sign;
-              else if (event.key === "PageUp" || event.key === "PageDown") skipStep = sign * (nav.ud || 1);
-              else {
-                const isVert = event.key === "ArrowUp" || event.key === "ArrowDown";
-                const lane = isVert === (resolvedConfig.axis.primary === "x") ? (nav.lr || 1) : (nav.ud || 1);
-                skipStep = sign * lane;
-              }
+              const sign = k === "ArrowUp" || k === "ArrowLeft" || k === "PageUp" || k === "End" ? -1 : 1;
+              skipStep = k === "Home" || k === "End"
+                ? sign
+                : sign * (isPage ? (nav.ud || 1) : isVert === isX ? (nav.lr || 1) : (nav.ud || 1));
             }
-          } else switch (event.key) {
+          } else switch (k) {
             case "ArrowUp":
             case "ArrowDown":
             case "ArrowLeft":
             case "ArrowRight": {
-              const isVert = event.key === "ArrowUp" || event.key === "ArrowDown";
-              const isX = resolvedConfig.axis.primary === "x";
               const step = isVert === isX ? nav.lr : (nav.ud || 1);
               if (!step) break;
-              const sign = event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 1;
+              const sign = k === "ArrowUp" || k === "ArrowLeft" ? -1 : 1;
               moveFocus(state, sign * step, total, resolvedConfig.reverse);
               state.focusVisible = true;
               handled = true;
-              skipStep = sign * step;
+              skipStep = sign * step * (resolvedConfig.reverse ? -1 : 1);
               break;
             }
 
@@ -698,17 +699,9 @@ export function selection<T extends VListItem = VListItem>(
 
             case "a":
               if ((event.ctrlKey || event.metaKey) && mode === "multiple") {
-                if (isDisabled) {
-                  // Disabled rows are never selected, so size cannot equal the
-                  // data total. A press that adds nothing clears instead.
-                  const before = state.selected.size;
-                  doSelectAll();
-                  if (state.selected.size === before) doClear();
-                } else if (state.selected.size === getDataTotalFn()) {
-                  doClear();
-                } else {
-                  doSelectAll();
-                }
+                const before = state.selected.size;
+                doSelectAll();
+                if (state.selected.size === before) doClear();
                 state.focusVisible = true;
                 selectionChanged = true;
                 handled = true;
@@ -746,7 +739,6 @@ export function selection<T extends VListItem = VListItem>(
 
           // Shift+movement: extend selection
           if (event.shiftKey && mode === "multiple" && !selectionChanged && focusMoved) {
-            const isArrow = event.key === "ArrowUp" || event.key === "ArrowDown" || event.key === "ArrowLeft" || event.key === "ArrowRight";
             if (isArrow && state.focusedIndex >= 0) {
               atLayout(state.focusedIndex, true);
               lastSelectedIndex = state.focusedIndex;
@@ -754,7 +746,7 @@ export function selection<T extends VListItem = VListItem>(
             }
 
             const isCtrlHomeEnd = (event.ctrlKey || event.metaKey)
-              && (event.key === "Home" || event.key === "End");
+              && (k === "Home" || k === "End");
             if (isCtrlHomeEnd) {
               const fromLayout = prevFocus >= 0 ? prevFocus : state.focusedIndex;
               const fromData = toDataIndex(fromLayout);
@@ -851,7 +843,7 @@ export function selection<T extends VListItem = VListItem>(
         if (total === 0) return;
         moveFocus(state, delta, total, resolvedConfig.reverse);
         if (isGHFn || isDisabled) {
-          state.focusedIndex = pastBlocked(state.focusedIndex, delta, total);
+          state.focusedIndex = pastBlocked(state.focusedIndex, resolvedConfig.reverse ? -delta : delta, total);
           if (state.focusedIndex < 0) return;
         }
         atLayout(state.focusedIndex, false);
@@ -913,17 +905,22 @@ export function selection<T extends VListItem = VListItem>(
         const total = getTotalFn();
         for (let i = 0; i < total; i++) {
           if (isGHFn?.(i)) continue;
-          const item = getDataItemAtLayout(i);
-          if (item && item.id === id) {
-            if (disabledAtLayout(i)) return;
-            state.focusedIndex = i;
-            if (keyboard !== "preserve") state.focusVisible = keyboard === true || focusOnClick;
-            if (state.focusVisible) setActiveDescendant(i);
-            else clearActiveDescendant();
-            emitter.emit("focus:change", { id, index: toDataIndex(i) });
-            forceRender();
-            return;
+          const di = toDataIndex(i);
+          const item = di >= 0 ? getItemByDataIndex(di) : undefined;
+          if (!item || item.id !== id) continue;
+          let target = i;
+          if (isDisabled?.(item, di)) {
+            if (keyboard !== "preserve") return;
+            target = pastBlocked(i, 1, total);
           }
+          state.focusedIndex = target;
+          if (target < 0) state.focusVisible = false;
+          else if (keyboard !== "preserve") state.focusVisible = keyboard === true || focusOnClick;
+          if (state.focusVisible && target >= 0) setActiveDescendant(target);
+          else clearActiveDescendant();
+          if (target >= 0) emitter.emit("focus:change", { id: target === i ? id : getDataItemAtLayout(target)!.id, index: toDataIndex(target) });
+          forceRender();
+          return;
         }
       });
 
@@ -938,19 +935,7 @@ export function selection<T extends VListItem = VListItem>(
         if (offset === undefined) return;
         for (let i = 0; i < items.length; i++) {
           const item = items[i];
-          if (!item) continue;
-          const di = offset + i;
-          const ph = PLACEHOLDER_ID_PREFIX + di;
-          if (isDisabled && (state.selected.has(item.id) || state.selected.has(ph)) && isDisabled(item, di)) {
-            state.selected.delete(item.id);
-            state.selected.delete(ph);
-            selectedItemCache.delete(item.id);
-            selectedItemCache.delete(ph);
-            continue;
-          }
-          if (claimPlaceholderSelection(state.selected, di, item.id)) {
-            selectedItemCache.set(item.id, item);
-          }
+          if (item) claimOrDrop(offset + i, item);
         }
       });
       ctx.hooks.onDestroy(() => {

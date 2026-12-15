@@ -14,8 +14,18 @@ import type { VListAdapter } from "../../../src/types";
 import { selection } from "../../../src/plugins/selection";
 import { grid } from "../../../src/plugins/grid";
 import { data } from "../../../src/plugins/data";
+import { search } from "../../../src/plugins/search";
+import { transition } from "../../../src/plugins/transition";
 
-beforeAll(() => setupDOM());
+beforeAll(() => {
+  setupDOM();
+  if (typeof HTMLElement.prototype.animate !== "function") {
+    HTMLElement.prototype.animate = function () {
+      const finished = Promise.resolve({} as Animation);
+      return { playState: "finished", finished, cancel() {} } as unknown as Animation;
+    };
+  }
+});
 afterAll(() => teardownDOM());
 
 let geometry: ReturnType<typeof capturePrototypeGeometry>;
@@ -454,6 +464,81 @@ describe("selection isDisabled", () => {
     expect(selected).not.toContain("__placeholder_1");
     expect(selected).toContain(1);
     expect(selected).toContain(3);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("does not latch hook resolution in setup when initial + isDisabled pair with search()", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(10);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [
+        selection<TestItem>({ mode: "multiple", initial: [1], isDisabled: (it) => it.id === 2 }),
+        search<TestItem>({ mode: "filter", field: "name" }),
+      ],
+    ) as Selectable & { setQuery(q: string): void };
+    await flush();
+
+    list.setQuery("Item 5");
+    await flush();
+
+    click(container, 0);
+    expect(list.getSelected()).toContain(5);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("skips a disabled row in the visual arrow direction when reverse is true", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(6);
+    const list = createVList<TestItem>(
+      { container, items, reverse: true, item: { height: 40, template: simpleTemplate } },
+      [selection<TestItem>({ mode: "single", isDisabled: (_it, i) => i === 2 })],
+    ) as Selectable;
+    await flush();
+
+    // In reverse mode, moveFocus negates ArrowUp (-1 -> +1) and ArrowDown (+1 -> -1).
+    // Focus index 1 (via End -> 5, or Home -> 0 then ArrowUp -> 1):
+    press(container, "Home");
+    expect(active(container)).toBe(row(container, 0).id);
+    press(container, "ArrowUp");
+    expect(active(container)).toBe(row(container, 1).id);
+    // ArrowUp moves toward higher indices (+1); index 2 is disabled, so skip to 3 (not back to 1).
+    press(container, "ArrowUp");
+    expect(active(container)).toBe(row(container, 3).id);
+    // ArrowDown moves toward lower indices (-1); index 2 is disabled, so skip to 1 (not back to 3).
+    press(container, "ArrowDown");
+    expect(active(container)).toBe(row(container, 1).id);
+
+    list.destroy();
+    container.remove();
+  });
+
+  // Serial: shares document.activeElement with other focus-owning tests.
+  it.serial("moves focus to nearest enabled row when transition() removes focused row onto a disabled neighbour", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(5);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [
+        selection<TestItem>({ mode: "single", isDisabled: (it) => it.id === 4 }),
+        transition<TestItem>({ remove: { duration: 10 } }),
+      ],
+    ) as Selectable & { removeItem(id: number): boolean };
+    await flush();
+
+    content(container).focus();
+    press(container, "End");
+    expect(active(container)).toBe(row(container, 4).id);
+
+    list.removeItem(5);
+    await flush();
+
+    // Row 3 (id 4) is disabled; focus must land on enabled row 2 (id 3), not null or disabled row 3.
+    expect(active(container)).toBe(row(container, 2).id);
 
     list.destroy();
     container.remove();

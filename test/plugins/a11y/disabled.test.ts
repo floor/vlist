@@ -12,8 +12,17 @@ import type { TestItem } from "../../helpers/factory";
 import { createVList } from "../../../src/core/create";
 import { a11y } from "../../../src/plugins/a11y";
 import { grid } from "../../../src/plugins/grid";
+import { transition } from "../../../src/plugins/transition";
 
-beforeAll(() => setupDOM());
+beforeAll(() => {
+  setupDOM();
+  if (typeof HTMLElement.prototype.animate !== "function") {
+    HTMLElement.prototype.animate = function () {
+      const finished = Promise.resolve({} as Animation);
+      return { playState: "finished", finished, cancel() {} } as unknown as Animation;
+    };
+  }
+});
 afterAll(() => teardownDOM());
 
 let geometry: ReturnType<typeof capturePrototypeGeometry>;
@@ -215,6 +224,33 @@ describe("a11y isDisabled", () => {
     expect(active(container)).toBe(row(container, 6).id);
     press(container, "ArrowUp");
     expect(active(container)).toBe(row(container, 0).id);
+
+    list.destroy();
+    container.remove();
+  });
+
+  // Serial: shares document.activeElement with other focus-owning tests.
+  it.serial("moves focus to nearest enabled row when transition() removes focused row onto a disabled neighbour", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(5);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [
+        a11y<TestItem>({ isDisabled: (it) => it.id === 4 }),
+        transition<TestItem>({ remove: { duration: 10 } }),
+      ],
+    ) as ReturnType<typeof createVList<TestItem>> & { removeItem(id: number): boolean };
+    await flush();
+
+    content(container).focus();
+    press(container, "End");
+    expect(active(container)).toBe(row(container, 4).id);
+
+    list.removeItem(5);
+    await flush();
+
+    // Row 3 (id 4) is disabled; focus must land on enabled row 2 (id 3), not disabled row 3.
+    expect(active(container)).toBe(row(container, 2).id);
 
     list.destroy();
     container.remove();
