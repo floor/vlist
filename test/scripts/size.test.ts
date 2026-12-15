@@ -50,7 +50,7 @@ describe("size gate", () => {
       groups: kb(16.324),
       page: kb(11.664),
       snapshots: kb(11.75),
-      transition: kb(12.61),
+      transition: kb(12.85),
       autosize: kb(12.64),
       grid: kb(13.386),
       table: kb(16.9990234375),

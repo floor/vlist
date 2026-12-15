@@ -212,7 +212,12 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // the smallest kb() value at or above it. #550 core inset.
   page: kb(11.664),
   snapshots: kb(11.75),
-  transition: kb(12.61),
+  // #588: captureFocus preserves virtual (_getFocusedId) and shadow-aware DOM
+  // focus on item removal without stealing focus in finalize(). Measured
+  // 13027 B gzipped (+214 B over 12813 B on main after #589); +1% is 13157.27,
+  // so the pin moves from kb(12.61) (12912) to kb(12.85) (13158) per lead
+  // decision (Achilles).
+  transition: kb(12.85),
   // #550 core inset: measured 12814 B gzipped. +1% is 12942.14, so the pin is
   // the smallest kb() value at or above it. #550 core inset.
   autosize: kb(12.64),
