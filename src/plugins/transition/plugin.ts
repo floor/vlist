@@ -113,25 +113,31 @@ export function transition<T extends VListItem = VListItem>(
 
       if (removeTiming) {
         const captureFocus = (): ((domOnly?: boolean) => void) => {
-          const active = (dom.root.getRootNode() as Document | ShadowRoot).activeElement as HTMLElement | null;
+          const root = dom.root.getRootNode() as Document | ShadowRoot;
+          const active = root.activeElement as HTMLElement | null;
           const row = active && active !== dom.content && dom.content.contains(active)
             ? active.closest?.("[data-index]") as HTMLElement | null
             : null;
           const domIdx = row ? parseInt(row.dataset?.index ?? "-1", 10) : -1;
           const fromChild = row !== null && active !== row;
-          const getFocused = ctx.hooks.get("_getFocusedIndex") as (() => number) | undefined;
-          const vIdx = getFocused ? getFocused() : -1;
+          const focId = (ctx.hooks.get("_getFocusedId") as (() => string | number | undefined) | undefined)?.();
+          const findIdx = (): number => ctx.items.all().findIndex((it) => it.id === focId);
+          const vIdx = focId !== undefined ? findIdx() : -1;
           return (domOnly?: boolean): void => {
             const t = state.totalItems;
-            if (t <= 0) return;
-            if (!domOnly && vIdx >= 0) {
-              const next = ctx.items.at(Math.min(vIdx, t - 1));
-              const focusById = ctx.hooks.get("_focusById") as ((id: string | number, kb?: boolean | "preserve") => void) | undefined;
-              if (next && focusById) focusById(next.id, "preserve");
+            if (!domOnly && focId !== undefined) {
+              if (t <= 0) dom.content.removeAttribute("aria-activedescendant");
+              else {
+                const focusById = ctx.hooks.get("_focusById") as ((id: string | number, kb?: boolean | "preserve") => void) | undefined;
+                const target = findIdx() >= 0 ? focId : ctx.items.at(Math.min(vIdx, t - 1))?.id;
+                if (focusById && target !== undefined) focusById(target, "preserve");
+              }
             }
-            if (domIdx >= 0) {
+            if (domIdx >= 0 && t > 0) {
+              const cur = root.activeElement;
+              if (cur && cur !== dom.root.ownerDocument.body) return;
               const el = dom.renderedElement(Math.min(domIdx, t - 1));
-              if (el) ((fromChild ? el.querySelector<HTMLElement>("button,[href],input,select,textarea,[tabindex]") : null) ?? el).focus();
+              if (el) ((fromChild ? el.querySelector<HTMLElement>(":is(button,input,select,textarea):not(:disabled),[href],[tabindex]:not([tabindex='-1'])") : null) ?? el).focus();
             }
           };
         };

@@ -160,4 +160,143 @@ describe("transition() — focus survives removing the focused item", () => {
       host.remove();
     }
   });
+
+  it("Bug 1a: removing an unrelated earlier row keeps focus on the same item (does not jump to next item)", async () => {
+    const container = createContainer({ width: 300, height: 300 });
+    const list = createVList(
+      { container, items: makeRows(5), item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
+      [selection({ mode: "single" }), transition({ remove: { duration: 10 } })],
+    );
+    try {
+      const content = getContent(container);
+      content.focus();
+      fireKey(content, "Home"); // item 0
+      fireKey(content, "ArrowDown"); // item 1
+      fireKey(content, "ArrowDown"); // item 2
+      await settle();
+
+      const beforeId = content.getAttribute("aria-activedescendant");
+      expect(container.querySelector(`[id="${beforeId}"]`)?.getAttribute("data-id")).toBe("2");
+
+      // Remove unrelated earlier item 0; focus must stay on item 2 (now at index 1), not jump to item 3!
+      list.removeItem(0);
+      await settle();
+
+      const afterId = content.getAttribute("aria-activedescendant");
+      expect(afterId).toBeTruthy();
+      const activeRow = container.querySelector(`[id="${afterId}"]`);
+      expect(activeRow?.getAttribute("data-id")).toBe("2");
+      expect(activeRow?.getAttribute("data-index")).toBe("1");
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
+
+  it("Bug 1b: removing the only remaining focused item clears aria-activedescendant on an empty list", async () => {
+    const container = createContainer({ width: 300, height: 300 });
+    const list = createVList(
+      { container, items: makeRows(1), item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
+      [selection({ mode: "single" }), transition({ remove: { duration: 10 } })],
+    );
+    try {
+      const content = getContent(container);
+      content.focus();
+      fireKey(content, "Home");
+      await settle();
+      expect(content.getAttribute("aria-activedescendant")).toBeTruthy();
+
+      list.removeItem(0);
+      await settle();
+
+      expect(list.total).toBe(0);
+      expect(content.getAttribute("aria-activedescendant")).toBeNull();
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
+
+  it("Bug 2: finalize() does not steal focus if the user moved elsewhere during the removal animation", async () => {
+    const origAnimate = HTMLElement.prototype.animate;
+    const finishAnims: Array<() => void> = [];
+    HTMLElement.prototype.animate = function () {
+      let done!: () => void;
+      const finished = new Promise<Animation>((r) => {
+        done = () => r({} as Animation);
+        finishAnims.push(done);
+      });
+      return { playState: "running", finished, cancel() { done(); } } as unknown as Animation;
+    };
+
+    const container = createContainer({ width: 300, height: 300 });
+    const outside = document.createElement("button");
+    outside.textContent = "Outside";
+    document.body.append(outside);
+
+    const list = createVList(
+      {
+        container,
+        items: makeRows(5),
+        item: { height: 40, template: (item: Row) => `<button class="del">Delete ${item.id}</button>` },
+      },
+      [transition({ remove: { duration: 200 } })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      const btn2 = content.querySelector<HTMLButtonElement>('[data-index="2"] button.del')!;
+      btn2.focus();
+
+      list.removeItem(2);
+      // User moves focus outside while the 200ms removal animation is still running
+      outside.focus();
+      expect(document.activeElement === outside).toBe(true);
+
+      // Animation completes and finalize() runs
+      for (const done of finishAnims) done();
+      await settle();
+
+      expect(document.activeElement === outside).toBe(true);
+    } finally {
+      HTMLElement.prototype.animate = origAnimate;
+      list.destroy();
+      container.remove();
+      outside.remove();
+    }
+  });
+
+  it("Bug 3: fromChild skips disabled controls in the replacement row", async () => {
+    const container = createContainer({ width: 300, height: 300 });
+    const list = createVList(
+      {
+        container,
+        items: makeRows(5),
+        item: {
+          height: 40,
+          template: (item: Row) =>
+            `<button class="first" ${item.id === 3 ? "disabled" : ""}>First ${item.id}</button>` +
+            `<button class="second">Second ${item.id}</button>`,
+        },
+      },
+      [transition({ remove: { duration: 10 } })],
+    );
+    try {
+      await settle();
+      const content = getContent(container);
+      const btn2 = content.querySelector<HTMLButtonElement>('[data-index="2"] button.first')!;
+      btn2.focus();
+
+      // Remove item 2; replacement at index 2 is item 3 whose first button is disabled
+      list.removeItem(2);
+      await settle();
+
+      const active = document.activeElement as HTMLButtonElement | null;
+      expect(active?.disabled).toBe(false);
+      expect(active?.className).toBe("second");
+    } finally {
+      list.destroy();
+      container.remove();
+    }
+  });
 });
