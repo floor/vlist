@@ -112,6 +112,23 @@ export function transition<T extends VListItem = VListItem>(
       // ── Animated removeItem ──────────────────────────────────
 
       if (removeTiming) {
+        const makeExitClone = (source: HTMLElement): HTMLElement => {
+          const clone = source.cloneNode(true) as HTMLElement;
+          clone.style.pointerEvents = "none";
+          clone.style.overflow = "hidden";
+          clone.removeAttribute("data-index");
+          clone.removeAttribute("data-id");
+          clone.removeAttribute("id");
+          clone.removeAttribute("role");
+          clone.removeAttribute("aria-selected");
+          clone.setAttribute("aria-hidden", "true");
+          clone.setAttribute("inert", "");
+          const withId = clone.querySelectorAll("[id]");
+          for (let i = 0; i < withId.length; i++) withId[i]!.removeAttribute("id");
+          clone.classList.remove(`${cfg.classPrefix}-item--selected`);
+          return clone;
+        };
+
         const removeItem = (id: string | number): boolean => {
           if (removePending) removePending();
 
@@ -142,14 +159,7 @@ export function transition<T extends VListItem = VListItem>(
           }
 
           // FIRST — clone before removal
-          const exitClone = removedEl.cloneNode(true) as HTMLElement;
-          exitClone.style.pointerEvents = "none";
-          exitClone.style.overflow = "hidden";
-          exitClone.removeAttribute("data-index");
-          exitClone.removeAttribute("data-id");
-          exitClone.removeAttribute("id");
-          exitClone.removeAttribute("aria-selected");
-          exitClone.classList.remove(`${cfg.classPrefix}-item--selected`);
+          const exitClone = makeExitClone(removedEl);
 
           const oldScroll = scroll.getPixelEquivalent();
 
@@ -263,15 +273,7 @@ export function transition<T extends VListItem = VListItem>(
 
           for (const t of targets) {
             if (!t.el || t.layoutIndex < 0) continue;
-            const clone = t.el.cloneNode(true) as HTMLElement;
-            clone.style.pointerEvents = "none";
-            clone.style.overflow = "hidden";
-            clone.removeAttribute("data-index");
-            clone.removeAttribute("data-id");
-            clone.removeAttribute("id");
-            clone.removeAttribute("aria-selected");
-            clone.classList.remove(`${cfg.classPrefix}-item--selected`);
-            clones.push({ clone, offset: t.offset, size: t.size, layoutIndex: t.layoutIndex });
+            clones.push({ clone: makeExitClone(t.el), offset: t.offset, size: t.size, layoutIndex: t.layoutIndex });
           }
 
           const oldOffsetById = new Map<string, number>();

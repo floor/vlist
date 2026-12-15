@@ -31,7 +31,9 @@ export function retainFocus<T extends VListItem>(ctx: PluginContext<T>, blur: ()
   // before paint. Mutation records also cover engines that emit no focusout,
   // and a focused row node that is detached and recycled in the same pass.
   const finish = (records: MutationRecord[]): void => {
-    if (!focused || doc.activeElement === focused) return;
+    const root = dom.root.getRootNode() as Document | ShadowRoot;
+    const active = root.activeElement;
+    if (!focused || active === focused) return;
     let removed = !focused.isConnected;
     for (let i = 0; !removed && i < records.length; i++) {
       const nodes = records[i]!.removedNodes;
@@ -39,7 +41,7 @@ export function retainFocus<T extends VListItem>(ctx: PluginContext<T>, blur: ()
     }
     focused = null;
     observer.disconnect();
-    if (ctx.getState().destroyed || !dom.root.isConnected || doc.activeElement !== doc.body) return;
+    if (ctx.getState().destroyed || !dom.root.isConnected || active !== (root === doc ? doc.body : null) || doc.activeElement !== doc.body) return;
     if (removed) {
       restoring = true;
       // The first of content, root, viewport that carries a tabindex. In a
