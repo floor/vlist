@@ -220,8 +220,8 @@ export function a11y<T extends VListItem = VListItem>(
           while (i >= 0 && i < total && blocked(i)) i -= dir;
         }
         if (i >= 0 && i < total && !blocked(i)) return i;
-        // No enabled item. Without isDisabled this is the old header fallback.
-        return isDisabled ? -1 : (i >= 0 && i < total ? i : from);
+        // Out of range. Without isDisabled this is the old header fallback.
+        return isDisabled ? -1 : from;
       };
 
       const scrollIntoView = (idx: number): void => {
@@ -440,7 +440,6 @@ export function a11y<T extends VListItem = VListItem>(
         if (idx < 0) return;
         const it = getItem(idx);
         if (!it || (it as Record<string, unknown>).__groupHeader) return;
-        if (isDisabled?.(it, idx)) return;
         select(idx, false);
       });
 
