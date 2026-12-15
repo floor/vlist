@@ -13,6 +13,7 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ### Fixed
 
+- **a11y, selection**: `aria-activedescendant` is now removed while the active row is scrolled out of the rendered range and restored when the row returns, so it never points at an absent DOM node.
 - **a11y**: `retainFocus` now reads `activeElement` from the list's own root node (`dom.root.getRootNode()`) instead of `ownerDocument`, so focus recovery when a focused row is removed works inside open shadow roots without stealing focus moved to another element inside or outside the shadow tree.
 - **transition**: Removing a focused item now preserves both virtual `aria-activedescendant` focus (keyed by `_getFocusedId`/`_focusById`, clearing on an empty list; ids and totals read through `_getIndexById`/`_getTotal` so data() and groups() keep their index spaces) and DOM focus on enabled controls inside a row (via `closest("[data-index]")` and root-node `activeElement` for open shadow roots, without stealing focus moved elsewhere during the animation; the row is clamped in layout space under groups() and `finalize()` does not steal focus from light DOM).
 - **transition, sortable**: Exit animation clones and drag ghost clones now strip `id` (from the clone and all descendants) and `role`, and set `aria-hidden="true"` and `inert`, so document IDs stay unique and cloned controls cannot receive focus during animations or drags.

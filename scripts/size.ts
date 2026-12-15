@@ -201,10 +201,15 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // made on 2026-10-18 instead of trimming the fix's machinery.
   // A budget moves by the repo's own rule: a measured overrun moves the pin to
   // measured + 1%, recorded in the pull request.
-  a11y: kb(12.51),
-  // #550 core inset: measured 14261 B gzipped. +1% is 14403.61, so the pin is
-  // the smallest kb() value at or above it. #550 core inset.
-  selection: kb(14.067),
+  // #587: syncActiveDescendant clears detached aria-activedescendant on commit.
+  // Measured 12815 B gzipped (+99 B over 12716 B on main after #585); +1% is
+  // 12943.15, so the pin moves from kb(12.51) (12810) to kb(12.641) (12944)
+  // per lead decision (Achilles).
+  a11y: kb(12.641),
+  // #587: syncActiveDescendant + #586 shadow-root retainFocus. Measured
+  // 14427 B gzipped; +1% is 14571.27, so the pin moves from kb(14.067)
+  // (14404) to kb(14.231) (14572) per lead decision (Achilles).
+  selection: kb(14.231),
   data: kb(15.45),
   scrollbar: kb(13.53),
   sortable: kb(14.26),
