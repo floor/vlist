@@ -200,6 +200,7 @@ export function tree<T extends VListItem = VListItem>(
   let userTemplate: ItemTemplate<T>;
   let isX: boolean;
   let classPrefix: string;
+  let itemIdPrefix: string;
   let overscan: number;
   let getItemStateFn: (() => ItemStateFn | null) | null = null;
   let getMethod: (name: string) => unknown;
@@ -282,7 +283,7 @@ export function tree<T extends VListItem = VListItem>(
     } else {
       focusedIndex = index;
       focusVisible = true;
-      contentElement.setAttribute("aria-activedescendant", `${classPrefix}-item-${index}`);
+      contentElement.setAttribute("aria-activedescendant", itemIdPrefix + index);
       scrollIntoView(index);
       doForceRender();
     }
@@ -383,7 +384,7 @@ export function tree<T extends VListItem = VListItem>(
           cachedFocusFn?.(id, "preserve");
         } else {
           focusedIndex = layout.idToIndex.get(id)!;
-          if (focusVisible) contentElement.setAttribute("aria-activedescendant", `${classPrefix}-item-${focusedIndex}`);
+          if (focusVisible) contentElement.setAttribute("aria-activedescendant", itemIdPrefix + focusedIndex);
         }
       }
     }
@@ -529,7 +530,7 @@ export function tree<T extends VListItem = VListItem>(
     element.setAttribute("role", "treeitem");
     element.setAttribute("data-index", String(flatIndex));
     element.setAttribute("data-id", String(id));
-    element.id = `${classPrefix}-item-${flatIndex}`;
+    element.id = itemIdPrefix + flatIndex;
     element.setAttribute("aria-level", String(depth + 1));
     element.setAttribute("aria-setsize", String(siblingCount));
     element.setAttribute("aria-posinset", String(positionInSiblings + 1));
@@ -747,6 +748,7 @@ export function tree<T extends VListItem = VListItem>(
       userTemplate = ctx.template;
       isX = ctx.config.axis.primary === "x";
       classPrefix = ctx.config.classPrefix;
+      itemIdPrefix = `${ctx.config.idPrefix}-item-`;
       overscan = ctx.config.overscan;
       emitter = ctx.emitter;
       getItemStateFn = ctx.render.getStateFn.bind(ctx);
@@ -920,7 +922,7 @@ export function tree<T extends VListItem = VListItem>(
         if (t === 0) return;
         focusedIndex = focusedIndex >= 0 ? Math.min(focusedIndex, t - 1) : 0;
         focusVisible = true;
-        contentElement.setAttribute("aria-activedescendant", `${classPrefix}-item-${focusedIndex}`);
+        contentElement.setAttribute("aria-activedescendant", itemIdPrefix + focusedIndex);
         scrollIntoView(focusedIndex);
         treeForceRender();
       };

@@ -40,7 +40,7 @@ export function a11y<T extends VListItem = VListItem>(
       const sizeCache = ctx.sizes.cache;
       const engineState = ctx.getState();
       const emitter = ctx.emitter;
-      const classPrefix = config.classPrefix;
+      const itemIdPrefix = `${config.idPrefix}-item-`;
       const liveRegion = dom.liveRegion;
       // The element that takes focus — the content when enableListbox() could
       // give it a tabindex, the root otherwise (a table's content is a
@@ -131,7 +131,7 @@ export function a11y<T extends VListItem = VListItem>(
         const li = toLayoutIndex(focusIdx);
         if (li === activeLayoutIdx) return;
         activeLayoutIdx = li;
-        dom.content.setAttribute("aria-activedescendant", `${classPrefix}-item-${li}`);
+        dom.content.setAttribute("aria-activedescendant", itemIdPrefix + li);
       };
 
       ctx.render.setStateFn((_i: number, is: ItemState): void => {
@@ -172,7 +172,7 @@ export function a11y<T extends VListItem = VListItem>(
           if (keyboard !== "preserve") focusVis = keyboard === true;
           if (focusVis) {
             activeLayoutIdx = toLayoutIndex(i);
-            dom.content.setAttribute("aria-activedescendant", `${classPrefix}-item-${activeLayoutIdx}`);
+            dom.content.setAttribute("aria-activedescendant", itemIdPrefix + activeLayoutIdx);
           } else {
             activeLayoutIdx = -1;
             dom.content.removeAttribute("aria-activedescendant");
@@ -257,7 +257,7 @@ export function a11y<T extends VListItem = VListItem>(
         // Rows are identified by their render index — groups() derives the id
         // from the layout index — so the active descendant needs that one back.
         activeLayoutIdx = toLayoutIndex(idx);
-        dom.content.setAttribute("aria-activedescendant", `${classPrefix}-item-${activeLayoutIdx}`);
+        dom.content.setAttribute("aria-activedescendant", itemIdPrefix + activeLayoutIdx);
         if (scroll) scrollIntoView(idx);
         ctx.render.force();
       };

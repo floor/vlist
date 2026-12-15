@@ -55,10 +55,11 @@ export function createRenderConfig(
   oddClass: string,
   gap: number,
   emitter?: Emitter<VListEvents> | null,
+  idPrefix?: string,
 ): RenderConfig {
   const hasCrossPad = crossPadStart !== 0 || crossPadEnd !== 0;
   return {
-    prefix: classPrefix,
+    prefix: `${idPrefix || classPrefix}-item-`,
     selectedClass: `${classPrefix}-item--selected`,
     focusedClass: `${classPrefix}-item--focused`,
     placeholderClass: `${classPrefix}-item--placeholder`,
@@ -301,7 +302,7 @@ export function phase2Commit<T extends VListItem>(
       acquired.setAttribute("role", rc.itemRole);
       acquired.setAttribute("data-index", String(publicIndex));
       if (rc.interactive) {
-        acquired.id = rc.prefix + "-item-" + dataIndex;
+        acquired.id = rc.prefix + dataIndex;
         acquired.setAttribute("aria-posinset", String(publicIndex + 1));
         acquired.setAttribute("aria-setsize", ariaTotal);
       }

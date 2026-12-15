@@ -63,6 +63,8 @@ export interface ResolvedConfig {
   readonly overscan: number;
   readonly reverse: boolean;
   readonly classPrefix: string;
+  /** Per-instance prefix for row DOM ids (`${classPrefix}-${n}`), unique across lists on one page. */
+  readonly idPrefix: string;
   readonly mainAxisPadding: number;
   readonly crossAxisPadding: number;
   readonly startPadding: number;
