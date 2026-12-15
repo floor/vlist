@@ -17,7 +17,7 @@ import {
   type SelectionState,
 } from "./state";
 import { PLACEHOLDER_ID_PREFIX } from "../../constants";
-import { retainFocus } from "../a11y/focus";
+import { retainFocus, syncActiveDescendant } from "../a11y/focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
 // =============================================================================
@@ -116,6 +116,7 @@ export function selection<T extends VListItem = VListItem>(
   // _getTotal; with none, the two spaces coincide.
   let getDataTotalFn: () => number;
   let resolved = false;
+  let onCommitFn: (() => void) | null = null;
 
   function resolveOnce(ctx: PluginContext<T>): void {
     if (resolved) return;
@@ -336,6 +337,12 @@ export function selection<T extends VListItem = VListItem>(
     name: "selection",
     priority: 50,
 
+    hooks: {
+      onCommit(): void {
+        onCommitFn?.();
+      },
+    },
+
     setup(ctx: PluginContext<T>): void {
       getItems = ctx.items.all.bind(ctx);
       const initial = config?.initial;
@@ -473,6 +480,9 @@ export function selection<T extends VListItem = VListItem>(
 
       // ── Focus In/Out ──────────────────────────────────────────
 
+      let activeId = "";
+      let activeAttached = false;
+
       const setActiveDescendant = (index: number): void => {
         const all = dom.content.querySelectorAll(`[data-index="${index}"]`);
         let el: HTMLElement | null = null;
@@ -483,14 +493,26 @@ export function selection<T extends VListItem = VListItem>(
         if (!el && all.length > 0) el = all[0] as HTMLElement;
         // A regroup paints the focused row after this lookup. An empty id is
         // the header still sitting at the new index, not the committed item.
-        dom.content.setAttribute("aria-activedescendant", el?.id || itemIdPrefix + index);
+        activeId = el?.id || itemIdPrefix + index;
+        dom.content.setAttribute("aria-activedescendant", activeId);
+        activeAttached = true;
+      };
+
+      const clearActiveDescendant = (): void => {
+        activeId = "";
+        activeAttached = false;
+        dom.content.removeAttribute("aria-activedescendant");
+      };
+
+      onCommitFn = (): void => {
+        if (activeId) activeAttached = syncActiveDescendant(dom, activeId, activeAttached);
       };
 
       const restoringFocus = retainFocus(ctx, (): void => {
         if (engineState.destroyed) return;
         state.focusVisible = false;
         forceRender();
-        dom.content.removeAttribute("aria-activedescendant");
+        clearActiveDescendant();
       });
       const onFocusIn = (): void => {
         if (engineState.destroyed || restoringFocus()) return;
@@ -858,7 +880,7 @@ export function selection<T extends VListItem = VListItem>(
             state.focusedIndex = i;
             if (keyboard !== "preserve") state.focusVisible = keyboard === true || focusOnClick;
             if (state.focusVisible) setActiveDescendant(i);
-            else dom.content.removeAttribute("aria-activedescendant");
+            else clearActiveDescendant();
             emitter.emit("focus:change", { id, index: toDataIndex(i) });
             forceRender();
             return;
@@ -882,7 +904,10 @@ export function selection<T extends VListItem = VListItem>(
           }
         }
       });
-      ctx.hooks.onDestroy(offLoadEnd);
+      ctx.hooks.onDestroy(() => {
+        onCommitFn = null;
+        offLoadEnd();
+      });
     },
 
     destroy(): void {

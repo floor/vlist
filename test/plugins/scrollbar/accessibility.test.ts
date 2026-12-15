@@ -1,5 +1,6 @@
 import { test, expect, beforeAll, afterAll } from 'bun:test';
 import { setupDOM, teardownDOM } from '../../helpers/dom';
+import { createContainer } from '../../helpers/factory';
 import { createScrollbar, type Scrollbar } from '../../../src/plugins/scrollbar/scrollbar';
 import { createSizeCache } from '../../../src/rendering/sizes';
 import { createVList } from '../../../src/synthetic';
@@ -96,12 +97,12 @@ test('generated viewport ids are unique, preserve authored ids, and are cleaned 
  other.destroy(); second.remove();
 });
 test('scrollbar keys do not change list selection; a11y list navigation still works', async () => {
- const host=document.createElement('div'); document.body.append(host);
+ const host=createContainer({width:300,height:320});
  const list=createVList({container:host, items:Array.from({length:100},(_,i)=>({id:i})), item:{height:40,template:item=>String(item.id)}},[scrollbar(),a11y()]);
  try {
  let selections=0; list.on('selection:change',()=>{selections++;});
  const viewport=host.querySelector<HTMLElement>('.vlist-viewport')!, track=host.querySelector<HTMLElement>('.vlist-scrollbar')!;
- await Promise.resolve();
+ await new Promise(r => setTimeout(r, 0));
  track.focus(); key(track,'ArrowDown'); expect(list.getScrollPosition()).toBe(40);
  expect(host.querySelector('.vlist-content')!.getAttribute('aria-activedescendant')).toBeNull();
  viewport.focus(); key(viewport,'ArrowDown');
