@@ -53,8 +53,9 @@ function fireKey(target: HTMLElement, key: string): void {
 }
 
 describe("transition() — focus survives removing the focused item", () => {
+  // Serial: tests mutate process-global document.activeElement / shadow.activeElement (and HTMLElement.prototype.animate in Bug 2).
   for (const owner of ["a11y", "selection"] as const) {
-    it(`Repro A (${owner}): removing the last focused item (index 4 of 5) updates aria-activedescendant to a live row`, async () => {
+    it.serial(`Repro A (${owner}): removing the last focused item (index 4 of 5) updates aria-activedescendant to a live row`, async () => {
       const container = createContainer({ width: 300, height: 300 });
       const list = createVList(
         { container, items: makeRows(5), item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
@@ -86,7 +87,7 @@ describe("transition() — focus survives removing the focused item", () => {
     });
   }
 
-  it("Repro B: focusing a <button> inside row 2 and calling removeItem(2) keeps focus inside the list (not body)", async () => {
+  it.serial("Repro B: focusing a <button> inside row 2 and calling removeItem(2) keeps focus inside the list (not body)", async () => {
     const container = createContainer({ width: 300, height: 300 });
     const list = createVList(
       {
@@ -118,7 +119,7 @@ describe("transition() — focus survives removing the focused item", () => {
     }
   });
 
-  it("Shadow root: focusing a <button> inside row 2 in an open ShadowRoot and calling removeItem(2) recovers focus inside the shadow root", async () => {
+  it.serial("Shadow root: focusing a <button> inside row 2 in an open ShadowRoot and calling removeItem(2) recovers focus inside the shadow root", async () => {
     const host = document.createElement("div");
     document.body.append(host);
     const shadow = host.attachShadow({ mode: "open" });
@@ -161,7 +162,7 @@ describe("transition() — focus survives removing the focused item", () => {
     }
   });
 
-  it("Bug 1a: removing an unrelated earlier row keeps focus on the same item (does not jump to next item)", async () => {
+  it.serial("Bug 1a: removing an unrelated earlier row keeps focus on the same item (does not jump to next item)", async () => {
     const container = createContainer({ width: 300, height: 300 });
     const list = createVList(
       { container, items: makeRows(5), item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
@@ -193,7 +194,7 @@ describe("transition() — focus survives removing the focused item", () => {
     }
   });
 
-  it("Bug 1b: removing the only remaining focused item clears aria-activedescendant on an empty list", async () => {
+  it.serial("Bug 1b: removing the only remaining focused item clears aria-activedescendant on an empty list", async () => {
     const container = createContainer({ width: 300, height: 300 });
     const list = createVList(
       { container, items: makeRows(1), item: { height: 40, template: (item: Row) => `<span>${item.name}</span>` } },
@@ -217,7 +218,7 @@ describe("transition() — focus survives removing the focused item", () => {
     }
   });
 
-  it("Bug 2: finalize() does not steal focus if the user moved elsewhere during the removal animation", async () => {
+  it.serial("Bug 2: finalize() does not steal focus if the user moved elsewhere during the removal animation", async () => {
     const origAnimate = HTMLElement.prototype.animate;
     const finishAnims: Array<() => void> = [];
     HTMLElement.prototype.animate = function () {
@@ -266,7 +267,7 @@ describe("transition() — focus survives removing the focused item", () => {
     }
   });
 
-  it("Bug 3: fromChild skips disabled controls in the replacement row", async () => {
+  it.serial("Bug 3: fromChild skips disabled controls in the replacement row", async () => {
     const container = createContainer({ width: 300, height: 300 });
     const list = createVList(
       {
