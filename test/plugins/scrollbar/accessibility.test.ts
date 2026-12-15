@@ -105,7 +105,7 @@ test('scrollbar keys do not change list selection; a11y list navigation still wo
  track.focus(); key(track,'ArrowDown'); expect(list.getScrollPosition()).toBe(40);
  expect(host.querySelector('.vlist-content')!.getAttribute('aria-activedescendant')).toBeNull();
  viewport.focus(); key(viewport,'ArrowDown');
- expect(host.querySelector('.vlist-content')!.getAttribute('aria-activedescendant')).toBe('vlist-item-0');
+ expect(host.querySelector('.vlist-content')!.getAttribute('aria-activedescendant')).toMatch(/^vlist-\d+-item-0$/);
  track.focus(); key(track,' '); key(track,'Enter'); expect(selections).toBe(0);
  viewport.focus(); key(viewport,' '); expect(selections).toBe(1);
  } finally { list.destroy(); host.remove(); }

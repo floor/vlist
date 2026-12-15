@@ -382,7 +382,7 @@ describe("selection -- scroll on focus move", () => {
     expect(visibleTop + itemSize).toBeLessThanOrEqual(viewport + 1);
 
     const content = container.querySelector(".vlist-content");
-    expect(content?.getAttribute("aria-activedescendant")).toBe(`vlist-item-${steps - 1}`);
+    expect(content?.getAttribute("aria-activedescendant")).toBe(row!.id);
 
     list.destroy();
     container.remove();

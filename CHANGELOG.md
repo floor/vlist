@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Fixed
+
+- **a11y**: Row DOM IDs are now unique per `createVList()` instance (`${classPrefix}-${n}-item-${index}` instead of `${classPrefix}-item-${index}`), so multiple lists on the same page no longer emit duplicate IDs or cross-wire `aria-activedescendant` across `a11y()`, `selection()`, `grid()`, `groups()`, `masonry()`, `table()`, `tree()`, and wrap-mode folds.
+
 ## [3.11.1] - 2026-12-14
 
 The table is back to its 3.9.0 behaviour: a dragged column keeps every cell under its header.

@@ -373,11 +373,11 @@ describe("groups() updateItem group key", () => {
       const content = container.querySelector(".vlist-content") as HTMLElement;
       root.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
       root.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-      expect(content.getAttribute("aria-activedescendant")).toBe("vlist-item-2");
+      expect(content.getAttribute("aria-activedescendant")).toMatch(/^vlist-\d+-item-2$/);
       list.updateItem(2, { group: "C" });
       await tick();
       const active = content.getAttribute("aria-activedescendant");
-      expect(active).toBe("vlist-item-3");
+      expect(active).toMatch(/^vlist-\d+-item-3$/);
       const named = container.querySelector(`[id="${active}"]`);
       expect(named?.getAttribute("data-id")).toBe("2");
       expect(named?.classList.contains("vlist-group-header")).toBe(false);

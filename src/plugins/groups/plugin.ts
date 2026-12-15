@@ -84,6 +84,7 @@ export function groups<T extends VListItem = VListItem>(
   let mainProp: "width" | "height";
   let crossProp: "width" | "height";
   let classPrefix: string;
+  let itemIdPrefix: string;
   let overscan: number;
   let resolveItemState: (() => ItemStateFn | null) | null = null;
   let groupItemClass: string;
@@ -381,7 +382,7 @@ export function groups<T extends VListItem = VListItem>(
     const lastItem = (element as unknown as { _lastItem?: unknown })._lastItem;
     if (!isPlaceholder && element.getAttribute("data-id") === itemId && lastItem === item) {
       if (interactive) {
-        element.id = `${classPrefix}-item-${layoutIndex}`;
+        element.id = itemIdPrefix + layoutIndex;
         element.setAttribute("aria-posinset", String(dataIndex + 1));
         element.setAttribute("aria-setsize", String(engineState.totalItems));
       }
@@ -393,7 +394,7 @@ export function groups<T extends VListItem = VListItem>(
     element.setAttribute("role", interactive ? "option" : "listitem");
     element.setAttribute("data-id", itemId);
     if (interactive) {
-      element.id = `${classPrefix}-item-${layoutIndex}`;
+      element.id = itemIdPrefix + layoutIndex;
       element.setAttribute("aria-posinset", String(dataIndex + 1));
       element.setAttribute("aria-setsize", String(engineState.totalItems));
     }
@@ -717,6 +718,7 @@ export function groups<T extends VListItem = VListItem>(
       mainProp = isX ? "width" : "height";
       crossProp = isX ? "height" : "width";
       classPrefix = ctx.config.classPrefix;
+      itemIdPrefix = `${ctx.config.idPrefix}-item-`;
       overscan = ctx.config.overscan;
       mainAxisPadding = ctx.config.mainAxisPadding;
       ctxGetItem = ctx.items.at.bind(ctx);

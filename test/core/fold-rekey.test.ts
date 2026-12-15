@@ -171,7 +171,7 @@ for (const [entry, create] of entries) for (const direction of [1, -1] as const)
       expect(tracked.el.getAttribute("data-index")).toBe(tracked.publicIndex);
       expect(tracked.el.getAttribute("aria-posinset")).toBe(tracked.posinset);
       expect(tracked.el.id).not.toBe(tracked.id);
-      expect(tracked.el.id.startsWith("vlist-item-")).toBe(true);
+      expect(tracked.el.id).toMatch(/^vlist-\d+-item--?\d+$/);
       expect(f.ctx.dom.content.getAttribute("aria-activedescendant")).toBe(tracked.el.id);
     } finally {
       f.dispose();
@@ -248,7 +248,7 @@ test("a classPrefix containing '-content' still rewrites ids on a fold", () => {
     f.ctx.scroll.to(1980);
     const before = mounted(f.host);
     const tracked = before[before.length >> 1]!;
-    expect(tracked.id.startsWith("my-content-item-")).toBe(true);
+    expect(tracked.id).toMatch(/^my-content-\d+-item--?\d+$/);
     f.ctx.dom.content.setAttribute("aria-activedescendant", tracked.id);
     const oldId = tracked.id;
 
@@ -257,7 +257,7 @@ test("a classPrefix containing '-content' still rewrites ids on a fold", () => {
     expect(f.list.getScrollPosition()).toBe(1020);
     expect(tracked.isConnected).toBe(true);
     expect(tracked.id).not.toBe(oldId);
-    expect(tracked.id.startsWith("my-content-item-")).toBe(true);
+    expect(tracked.id).toMatch(/^my-content-\d+-item--?\d+$/);
     expect(f.ctx.dom.content.getAttribute("aria-activedescendant")).toBe(tracked.id);
   } finally {
     f.dispose();
@@ -281,7 +281,7 @@ test("odd realTotal, odd lap fold: stripe parity follows the new virtual index",
     expect(f.list.getScrollPosition()).toBe(1270);
     expect(tracked.isConnected).toBe(true);
     expect(tracked.classList.contains("vlist-item--odd")).toBe(!wasOdd);
-    const prefix = "vlist-item-";
+    const prefix = `${f.ctx.config.idPrefix}-item-`;
     for (const el of mounted(f.host)) {
       const vi = Number(el.id.slice(prefix.length));
       expect(Number.isInteger(vi)).toBe(true);

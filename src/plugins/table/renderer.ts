@@ -189,6 +189,7 @@ export const createTableRenderer = <T extends VListItem = VListItem>(
 
   // Cached stripe index function — resolved once per render frame, not per row
   let cachedStripeFn: ((index: number) => number) | null = null;
+  const itemIdPrefix = `${ariaIdPrefix}-item-`;
 
   // ── Group header support ──
   // When groups are active, the renderer needs to handle group header
@@ -386,7 +387,7 @@ export const createTableRenderer = <T extends VListItem = VListItem>(
       element.appendChild(content);
       rowContentWritten(element);
     } else {
-      element.id = `${ariaIdPrefix}-item-${index}`;
+      element.id = itemIdPrefix + index;
       element.setAttribute("aria-rowindex", String(index + 2));
 
       const cols = currentLayout.columns;

@@ -61,7 +61,7 @@ function fireKey(content: HTMLElement, key: string): void {
 function getFocusedIndex(content: HTMLElement): number {
   const desc = content.getAttribute("aria-activedescendant");
   if (!desc) return -1;
-  const match = desc.match(/vlist-item-(\d+)/);
+  const match = desc.match(/vlist-\d+-item-(\d+)/);
   return match ? parseInt(match[1]!, 10) : -1;
 }
 
