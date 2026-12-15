@@ -10,7 +10,7 @@
 
 import type { VListItem, ItemState } from "../../types";
 import type { VListPlugin, PluginContext } from "../../core/types";
-import { retainFocus } from "./focus";
+import { retainFocus, syncActiveDescendant } from "./focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
 export interface A11yPluginConfig {
@@ -27,15 +27,24 @@ export function a11y<T extends VListItem = VListItem>(
   config?: A11yPluginConfig,
 ): VListPlugin<T> {
   const keyboard = config?.keyboard ?? true;
+  let activeDom: PluginContext<T>["dom"] | null = null;
+  let activeId = "";
+  let activeAttached = false;
   return {
     name: "a11y",
     priority: 55,
+
+    hooks: {
+      onCommit(): void {
+        if (activeId) activeAttached = syncActiveDescendant(activeDom!, activeId, activeAttached);
+      },
+    },
 
     setup(ctx: PluginContext<T>): void {
       if (ctx.render.getStateFn()) return;
 
       ctx.dom.enableListbox();
-      const dom = ctx.dom;
+      const dom = activeDom = ctx.dom;
       const config = ctx.config;
       const sizeCache = ctx.sizes.cache;
       const engineState = ctx.getState();
@@ -59,6 +68,13 @@ export function a11y<T extends VListItem = VListItem>(
       // comparing two numbers — no string built on a frame that changes
       // nothing.
       let activeLayoutIdx = -1;
+
+      const setActive = (li: number): void => {
+        activeLayoutIdx = li;
+        activeAttached = li >= 0;
+        if (activeAttached) dom.content.setAttribute("aria-activedescendant", activeId = itemIdPrefix + li);
+        else { activeId = ""; dom.content.removeAttribute("aria-activedescendant"); }
+      };
 
       // ── Index spaces ────────────────────────────────────────────
       // A layout plugin renders in a space of its own and says so through the
@@ -130,8 +146,7 @@ export function a11y<T extends VListItem = VListItem>(
         if (!focusVis || focusIdx < 0) return;
         const li = toLayoutIndex(focusIdx);
         if (li === activeLayoutIdx) return;
-        activeLayoutIdx = li;
-        dom.content.setAttribute("aria-activedescendant", itemIdPrefix + li);
+        setActive(li);
       };
 
       ctx.render.setStateFn((_i: number, is: ItemState): void => {
@@ -170,13 +185,7 @@ export function a11y<T extends VListItem = VListItem>(
           if (!it || it.id !== id) continue;
           focusIdx = i;
           if (keyboard !== "preserve") focusVis = keyboard === true;
-          if (focusVis) {
-            activeLayoutIdx = toLayoutIndex(i);
-            dom.content.setAttribute("aria-activedescendant", itemIdPrefix + activeLayoutIdx);
-          } else {
-            activeLayoutIdx = -1;
-            dom.content.removeAttribute("aria-activedescendant");
-          }
+          setActive(focusVis ? toLayoutIndex(i) : -1);
           _focusEvt.id = id;
           _focusEvt.index = i;
           emitter.emit("focus:change", _focusEvt);
@@ -256,8 +265,7 @@ export function a11y<T extends VListItem = VListItem>(
       const commit = (idx: number, scroll: boolean): void => {
         // Rows are identified by their render index — groups() derives the id
         // from the layout index — so the active descendant needs that one back.
-        activeLayoutIdx = toLayoutIndex(idx);
-        dom.content.setAttribute("aria-activedescendant", itemIdPrefix + activeLayoutIdx);
+        setActive(toLayoutIndex(idx));
         if (scroll) scrollIntoView(idx);
         ctx.render.force();
       };
@@ -305,8 +313,7 @@ export function a11y<T extends VListItem = VListItem>(
 
       const restoringFocus = retainFocus(ctx, (): void => {
         focusVis = false;
-        activeLayoutIdx = -1;
-        dom.content.removeAttribute("aria-activedescendant");
+        setActive(-1);
         ctx.render.force();
       });
       const onFocusIn = (): void => {
@@ -424,6 +431,7 @@ export function a11y<T extends VListItem = VListItem>(
       // ── Cleanup ─────────────────────────────────────────────────
 
       ctx.hooks.onDestroy(() => {
+        activeId = "";
         focusTarget.removeEventListener("focusin", onFocusIn);
       });
     },
