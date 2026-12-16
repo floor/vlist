@@ -13,6 +13,7 @@ import type { VList } from "../../../src/core/types";
 import type { VListAdapter } from "../../../src/types";
 import { selection } from "../../../src/plugins/selection";
 import { grid } from "../../../src/plugins/grid";
+import { masonry } from "../../../src/plugins/masonry";
 import { data } from "../../../src/plugins/data";
 import { search } from "../../../src/plugins/search";
 import { transition } from "../../../src/plugins/transition";
@@ -556,6 +557,29 @@ describe("selection isDisabled", () => {
 
     // Row 3 (id 4) is disabled; focus must land on enabled row 2 (id 3), not null or disabled row 3.
     expect(active(container)).toBe(row(container, 2).id);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("stays in the same masonry lane when ArrowDown skips disabled items", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(12);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [
+        masonry({ columns: 3 }),
+        selection<TestItem>({ isDisabled: (_item, index) => index === 3 || index === 6 }),
+      ],
+    );
+    await flush();
+
+    click(container, 0);
+    // Lane 0 holds 0, 3, 6, 9; with 3 and 6 disabled, ArrowDown must land on 9 (not 4).
+    press(container, "ArrowDown");
+    expect(active(container)).toBe(row(container, 9).id);
+    press(container, "ArrowUp");
+    expect(active(container)).toBe(row(container, 0).id);
 
     list.destroy();
     container.remove();

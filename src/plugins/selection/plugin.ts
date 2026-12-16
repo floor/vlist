@@ -16,7 +16,7 @@ import {
   type SelectionState,
 } from "./state";
 import { PLACEHOLDER_ID_PREFIX } from "../../constants";
-import { retainFocus, skipBlocked, syncActiveDescendant } from "../a11y/focus";
+import { retainFocus, skipBlocked, skipNav, syncActiveDescendant } from "../a11y/focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
 // =============================================================================
@@ -586,6 +586,7 @@ export function selection<T extends VListItem = VListItem>(
             const next = nav.navigate(state.focusedIndex, k, navTotal);
             if (next !== state.focusedIndex) {
               state.focusedIndex = Math.max(0, Math.min(next, navTotal - 1));
+              if (isDisabled) state.focusedIndex = skipNav(nav.navigate, state.focusedIndex, prevFocus, k, navTotal, rowBlocked);
             }
             state.focusVisible = true;
             handled = true;

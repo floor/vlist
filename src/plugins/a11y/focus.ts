@@ -23,6 +23,24 @@ export function skipBlocked(
   return i >= 0 && i < total && !blocked(i) ? i : miss;
 }
 
+/** Retry `nav.navigate` in the same key direction while landing on a blocked index. */
+export function skipNav(
+  nav: (i: number, key: string, total: number) => number,
+  from: number,
+  prev: number,
+  key: string,
+  total: number,
+  blocked: (index: number) => boolean,
+): number {
+  let i = from;
+  for (let s = 0; s < total && blocked(i); s++) {
+    const nxt = nav(i, key, total);
+    if (nxt === i || nxt < 0 || nxt >= total) break;
+    i = nxt;
+  }
+  return blocked(i) && prev >= 0 && key !== "Home" && key !== "End" && !blocked(prev) ? prev : i;
+}
+
 /**
  * Keep `aria-activedescendant` pointing only at a mounted row.
  * Removes the attribute while the active row is out of the rendered range

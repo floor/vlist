@@ -12,6 +12,7 @@ import type { TestItem } from "../../helpers/factory";
 import { createVList } from "../../../src/core/create";
 import { a11y } from "../../../src/plugins/a11y";
 import { grid } from "../../../src/plugins/grid";
+import { masonry } from "../../../src/plugins/masonry";
 import { transition } from "../../../src/plugins/transition";
 
 beforeAll(() => {
@@ -251,6 +252,30 @@ describe("a11y isDisabled", () => {
 
     // Row 3 (id 4) is disabled; focus must land on enabled row 2 (id 3), not disabled row 3.
     expect(active(container)).toBe(row(container, 2).id);
+
+    list.destroy();
+    container.remove();
+  });
+
+  it("stays in the same masonry lane when ArrowDown skips disabled items", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(12);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [
+        masonry({ columns: 3 }),
+        a11y<TestItem>({ isDisabled: (_item, index) => index === 3 || index === 6 }),
+      ],
+    );
+    await flush();
+
+    press(container, "Home");
+    expect(active(container)).toBe(row(container, 0).id);
+    // Lane 0 holds 0, 3, 6, 9; with 3 and 6 disabled, ArrowDown must land on 9 (not 4).
+    press(container, "ArrowDown");
+    expect(active(container)).toBe(row(container, 9).id);
+    press(container, "ArrowUp");
+    expect(active(container)).toBe(row(container, 0).id);
 
     list.destroy();
     container.remove();

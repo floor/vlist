@@ -10,7 +10,7 @@
 
 import type { VListItem, ItemState } from "../../types";
 import type { VListPlugin, PluginContext } from "../../core/types";
-import { retainFocus, skipBlocked, syncActiveDescendant } from "./focus";
+import { retainFocus, skipBlocked, skipNav, syncActiveDescendant } from "./focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
 export interface A11yPluginConfig<T extends VListItem = VListItem> {
@@ -374,6 +374,7 @@ export function a11y<T extends VListItem = VListItem>(
             case "ArrowUp": case "ArrowDown": case "ArrowLeft": case "ArrowRight":
             case "PageUp": case "PageDown": case "Home": case "End":
               n = nav.navigate(p, e.key, total);
+              if (isDisabled && n >= 0 && n < total) n = skipNav(nav.navigate, n, p, e.key, total, blocked);
               break;
             default: return;
           }
