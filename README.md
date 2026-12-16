@@ -2,7 +2,7 @@
 
 The virtual list library for every framework. Ultra efficient, batteries-included, and accessible with composable plugins.
 
-**v3.11.1** — `scroll.mode` on the one `vlist` entry: the default, `"auto"`, scrolls natively and hands a list past the browser's size limit to synthetic input, which draws its own scrollbar. Vue, Svelte, Solid and React entries in the package itself (`vlist/vue`, `vlist/svelte`, `vlist/solid`, `vlist/react`), feature-first and tree-shaken like the vanilla builder; the separate adapter packages are deprecated. See the [changelog](https://github.com/floor/vlist/blob/main/CHANGELOG.md).
+**v3.12.0** — `scroll.mode` on the one `vlist` entry: the default, `"auto"`, scrolls natively and hands a list past the browser's size limit to synthetic input, which draws its own scrollbar. Vue, Svelte, Solid and React entries in the package itself (`vlist/vue`, `vlist/svelte`, `vlist/solid`, `vlist/react`), feature-first and tree-shaken like the vanilla builder; the separate adapter packages are deprecated. See the [changelog](https://github.com/floor/vlist/blob/main/CHANGELOG.md).
 
 [![npm version](https://img.shields.io/npm/v/vlist.svg)](https://www.npmjs.com/package/vlist)
 [![bundle size](https://img.shields.io/bundlephobia/minzip/vlist)](https://bundlephobia.com/package/vlist)
@@ -285,39 +285,39 @@ The touch-only `.vlist-item--touch-sort` class suppresses selection and callouts
 
 | Entry / export | Minified | Gzipped |
 |---|---:|---:|
-| **Base (`vlist`)** | 27.2 KB | 10.4 KB |
-| `vlist/synthetic` (deprecated) | 34.1 KB | 13.0 KB |
-| `vlist/native` (alias) | 27.2 KB | 10.4 KB |
-| `a11y()` | 32.5 KB | 12.4 KB |
-| `selection()` | 37.6 KB | 13.9 KB |
+| **Base (`vlist`)** | 27.2 KB | 10.5 KB |
+| `vlist/synthetic` (deprecated) | 34.1 KB | 13.1 KB |
+| `vlist/native` (alias) | 27.2 KB | 10.5 KB |
+| `a11y()` | 33.3 KB | 12.8 KB |
+| `selection()` | 38.9 KB | 14.6 KB |
 | `data()` | 41.0 KB | 15.3 KB |
 | `scrollbar()` | 36.0 KB | 13.5 KB |
-| `sortable()` | 38.8 KB | 14.0 KB |
-| `groups()` | 43.8 KB | 16.1 KB |
-| `page()` | 30.3 KB | 11.5 KB |
-| `snapshots()` | 30.8 KB | 11.7 KB |
-| `transition()` | 33.9 KB | 12.4 KB |
+| `sortable()` | 39.1 KB | 14.2 KB |
+| `groups()` | 43.8 KB | 16.2 KB |
+| `page()` | 30.3 KB | 11.6 KB |
+| `snapshots()` | 30.9 KB | 11.7 KB |
+| `transition()` | 34.4 KB | 12.8 KB |
 | `autosize()` | 33.1 KB | 12.5 KB |
-| `grid()` | 35.2 KB | 13.2 KB |
-| `table()` | 45.6 KB | 16.7 KB |
+| `grid()` | 35.3 KB | 13.3 KB |
+| `table()` | 45.6 KB | 16.8 KB |
 | `table()` + `columnPin()` | 51.8 KB | 18.7 KB |
 | `table()` + `columnReorder()` | 52.6 KB | 19.0 KB |
 | `table()` + `rowAttributes()` | 46.7 KB | 17.2 KB |
-| `table()` + `cellAttributes()` | 47.5 KB | 17.4 KB |
-| `masonry()` | 39.9 KB | 15.0 KB |
-| `tree()` | 43.5 KB | 15.8 KB |
+| `table()` + `cellAttributes()` | 47.5 KB | 17.5 KB |
+| `masonry()` | 39.8 KB | 15.1 KB |
+| `tree()` | 43.5 KB | 15.9 KB |
 | `search()` | 37.2 KB | 14.3 KB |
 | `carousel()` | 51.3 KB | 19.2 KB |
-| `vlist/synthetic` + `carousel()` | 57.4 KB | 21.2 KB |
-| `vlist/synthetic` + `sortable()` | 45.7 KB | 16.7 KB |
+| `vlist/synthetic` + `carousel()` | 57.4 KB | 21.3 KB |
+| `vlist/synthetic` + `sortable()` | 46.0 KB | 16.8 KB |
 | `vlist/vue` `useVList` | 27.6 KB | 10.6 KB |
 | `vlist/svelte` `vlist` | 27.4 KB | 10.5 KB |
-| `vlist/svelte/attach` `vlistAttachment` | 27.5 KB | 10.5 KB |
+| `vlist/svelte/attach` `vlistAttachment` | 27.5 KB | 10.6 KB |
 | `vlist/solid` `createVList` | 27.5 KB | 10.6 KB |
-| `vlist/react` `useVList` | 27.6 KB | 10.6 KB |
-| `vlist/react` + `grid()` | 35.7 KB | 13.4 KB |
+| `vlist/react` `useVList` | 27.6 KB | 10.7 KB |
+| `vlist/react` + `grid()` | 35.7 KB | 13.5 KB |
 
-Each row is one tree-shaken total from `bun run size`, not an amount to add to another row. A plugin row is the native default factory plus that plugin. A framework row adds that entry, with the framework itself external. The base row leaves the lazy scroll driver external. The base is **10,677 bytes gzipped**, within the 10.6 KB budget (10,844 bytes). `bun run size` fails if a scenario fails to build, an unused plugin leaks into a bundle, or any published size exceeds its gzip budget. The alias row measures the same source factory; the distributed alias re-exports it without duplicating the implementation. Synthetic input is **13,347 bytes** before plugins.
+Each row is one tree-shaken total from `bun run size`, not an amount to add to another row. A plugin row is the native default factory plus that plugin. A framework row adds that entry, with the framework itself external. The base row leaves the lazy scroll driver external. The base is **10,715 bytes gzipped**, within the 10.6 KB budget (10,844 bytes). `bun run size` fails if a scenario fails to build, an unused plugin leaks into a bundle, or any published size exceeds its gzip budget. The alias row measures the same source factory; the distributed alias re-exports it without duplicating the implementation. Synthetic input is **13,379 bytes** before plugins.
 
 About 11 KB gzipped on first load with a code-splitting bundler (Vite, SvelteKit, `bun --splitting`), plus a 6.3 KB scroll driver loaded later; about 17 KB if the bundler inlines it. That driver is `synthetic-driver.js`, loaded when `scroll.mode` is `"synthetic"` or when a list passes the browser's size limit; until it arrives the list scrolls natively.
 

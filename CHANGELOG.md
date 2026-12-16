@@ -11,6 +11,8 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+## [3.12.0] - 2026-12-16
+
 Disabled items and accessibility: `selection()` and `a11y()` take an `isDisabled` predicate that keeps disabled rows out of selection and off the active option; focus recovers when a focused row is removed without stealing focus back if the user moves elsewhere (including inside open shadow roots), and `aria-activedescendant` clears while the active row is scrolled out of the rendered range and restores when it returns. Every list instance now gets its own row DOM IDs, and exit and drag clones are inert and id-free.
 
 Who is affected: (a) anyone using `selection()` or `a11y()` can now pass `isDisabled`; (b) anyone reading row DOM ids: they changed from `vlist-item-N` to `vlist-<instance>-item-N` (#585 — the first list created is `vlist-1-item-N`, the next `vlist-2-item-N`), so update CSS or test selectors that match the old form; (c) `transition()` and `sortable()` clones are now inert and id-free; (d) sizes: `a11y()` goes from 12,688 to 13,122 bytes gzipped and `selection()` from 14,240 to 14,923, `transition()` from 12,710 to 13,128 and `sortable()` from 14,364 to 14,525; the base goes from 10,677 to 10,715 bytes. The `a11y` and `selection` budgets were raised to 13,132 and 14,936 bytes by owner approval, and the `transition` budget to 13,260 bytes.
@@ -2535,7 +2537,8 @@ See [docs/migration.md](docs/migration.md) for the full v1 → v2 migration guid
 
 - **selection**: Implement ARIA multi-select keyboard model with configurable shiftArrowToggle
 
-[Unreleased]: https://github.com/floor/vlist/compare/v3.11.1...HEAD
+[Unreleased]: https://github.com/floor/vlist/compare/v3.12.0...HEAD
+[3.12.0]: https://github.com/floor/vlist/compare/v3.11.1...v3.12.0
 [3.11.1]: https://github.com/floor/vlist/compare/v3.11.0...v3.11.1
 [3.11.0]: https://github.com/floor/vlist/compare/v3.10.0...v3.11.0
 [3.10.0]: https://github.com/floor/vlist/compare/v3.9.1...v3.10.0
