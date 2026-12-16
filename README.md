@@ -563,6 +563,7 @@ other than `"none"` which brings the same behaviour, and the list follows the
 - **Home/End, PageUp/PageDown, Ctrl+Home/End** — full keyboard coverage
 - **Screen-reader DOM ordering** — items reordered on scroll idle for correct reading order
 - **Focus recovery** — maintains focus when items are removed
+- **Disabled items** — `isDisabled(item, index)` on `selection()` and `a11y()` (`index` is the data index) keeps that item out of selection and off the active option. Arrow keys, Home, End, and Page Up/Down skip it, and so do click, a Shift-range, `selectAll()`, `select()`, `toggleSelect()`, and an `initial` id. The predicate runs on that attempt, not while scrolling. Neither plugin sets `aria-disabled`; set that on the row yourself. When every item is disabled, nothing is selected and no option becomes active.
 
 A list created without either stays display-only: `role="list"`, no item roles
 and out of the tab order. That is the right shape for log viewers and activity
@@ -648,7 +649,8 @@ Each plugin's config is fully typed — hover in your IDE for details.
 grid({ columns: 4, gap: 16 })
 masonry({ columns: 4, gap: 16 })
 groups({ getGroupForIndex, header: { height, template }, sticky?: true })
-selection({ mode: 'single' | 'multiple', initial?: [...ids] })
+selection({ mode: 'single' | 'multiple', initial?: [...ids], isDisabled?: (item, index) => boolean })
+a11y({ isDisabled?: (item, index) => boolean })   // same isDisabled rule as selection()
 data({ adapter: { read }, loading?: { cancelThreshold? } })
 table({ columns, rowHeight, headerHeight?, resizable? })
 autosize()                        // auto-measure items (requires estimatedHeight); list.remeasure(index?) after late content

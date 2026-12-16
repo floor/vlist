@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Added
+
+- `selection()` and `a11y()` take `isDisabled(item, index)`. A disabled item is never selected or made the active option: click, arrow keys, Home, End, Page Up/Down, a Shift-range, `selectAll()`, and `select()` all skip it. `index` is the data index. The predicate runs on that attempt, not while scrolling. The plugins do not set `aria-disabled`. When every item is disabled, nothing is selected and no option becomes active.
+
 ### Fixed
 
 - **a11y, selection**: `aria-activedescendant` is now removed while the active row is scrolled out of the rendered range and restored when the row returns, so it never points at an absent DOM node.

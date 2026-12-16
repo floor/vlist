@@ -10,10 +10,10 @@
 
 import type { VListItem, ItemState } from "../../types";
 import type { VListPlugin, PluginContext } from "../../core/types";
-import { retainFocus, syncActiveDescendant } from "./focus";
+import { retainFocus, skipBlocked, skipNav, syncActiveDescendant } from "./focus";
 import { clampPageTarget } from "../../utils/grid-nav";
 
-export interface A11yPluginConfig {
+export interface A11yPluginConfig<T extends VListItem = VListItem> {
   /**
    * Whether this plugin handles arrow/Home/End/PageUp-Down/Enter/Space
    * keyboard navigation. Default true. Set false to keep click-selection,
@@ -21,12 +21,22 @@ export interface A11yPluginConfig {
    * navigation (e.g. a global, focus-independent hotkey layer).
    */
   keyboard?: boolean;
+  /**
+   * Return true to keep this item out of selection and off the active option.
+   * `index` is the data index. Same rule as `selection({ isDisabled })`:
+   * called when a click or key tries to select or move onto the item, not
+   * while the list scrolls. This plugin does not set `aria-disabled`; paint
+   * that on the row in the item template. When every item returns true,
+   * nothing is selected and no option is active.
+   */
+  isDisabled?: (item: T, index: number) => boolean;
 }
 
 export function a11y<T extends VListItem = VListItem>(
-  config?: A11yPluginConfig,
+  config?: A11yPluginConfig<T>,
 ): VListPlugin<T> {
   const keyboard = config?.keyboard ?? true;
+  const isDisabled = config?.isDisabled;
   let activeDom: PluginContext<T>["dom"] | null = null;
   let activeId = "";
   let activeAttached = false;
@@ -140,13 +150,23 @@ export function a11y<T extends VListItem = VListItem>(
       const _focusEvt = { id: 0 as string | number, index: 0 };
       const _selEvt = { selected: [] as Array<string | number>, items: [] as T[] };
 
+      const blocked = (i: number): boolean => {
+        const it = getItem(i);
+        return !!it && (!!(it as Record<string, unknown>).__groupHeader || !!isDisabled?.(it, i));
+      };
+
+      const skip = (from: number, step: number, total: number): number =>
+        skipBlocked(from, step, total, blocked, isDisabled ? -1 : from);
+
       const syncFocus = (): void => {
         const t = getTotal();
-        if (focusIdx >= t) focusIdx = t - 1;
-        if (!focusVis || focusIdx < 0) return;
+        if (focusIdx >= t) focusIdx = isDisabled ? skip(t - 1, -1, t) : t - 1;
+        if (!focusVis || focusIdx < 0) {
+          if (focusIdx < 0 && activeLayoutIdx >= 0) setActive(-1);
+          return;
+        }
         const li = toLayoutIndex(focusIdx);
-        if (li === activeLayoutIdx) return;
-        setActive(li);
+        if (li !== activeLayoutIdx) setActive(li);
       };
 
       ctx.render.setStateFn((_i: number, is: ItemState): void => {
@@ -183,12 +203,19 @@ export function a11y<T extends VListItem = VListItem>(
         for (let i = 0; i < total; i++) {
           const it = getItem(i);
           if (!it || it.id !== id) continue;
-          focusIdx = i;
-          if (keyboard !== "preserve") focusVis = keyboard === true;
-          setActive(focusVis ? toLayoutIndex(i) : -1);
-          _focusEvt.id = id;
-          _focusEvt.index = i;
-          emitter.emit("focus:change", _focusEvt);
+          let target = i;
+          if (isDisabled?.(it, i)) {
+            if (keyboard !== "preserve") return;
+            target = skip(i, 1, total);
+          }
+          focusIdx = target;
+          focusVis = target >= 0 && (keyboard === "preserve" ? focusVis : keyboard === true);
+          setActive(focusVis ? toLayoutIndex(target) : -1);
+          if (target >= 0) {
+            _focusEvt.id = target === i ? id : getItem(target)!.id;
+            _focusEvt.index = target;
+            emitter.emit("focus:change", _focusEvt);
+          }
           ctx.render.force();
           return;
         }
@@ -198,20 +225,6 @@ export function a11y<T extends VListItem = VListItem>(
         liveRegion.textContent = "";
         liveRegion.textContent = message;
       }
-
-      /** Whether the item at `i` is a group header (a missing item is not). */
-      const isHeader = (i: number): boolean =>
-        !!(getItem(i) as Record<string, unknown> | undefined)?.__groupHeader;
-
-      const skip = (from: number, dir: 1 | -1, total: number): number => {
-        let i = from;
-        while (i >= 0 && i < total && isHeader(i)) i += dir;
-        if (i < 0 || i >= total) {
-          i = from - dir;
-          while (i >= 0 && i < total && isHeader(i)) i -= dir;
-        }
-        return i >= 0 && i < total ? i : from;
-      };
 
       const scrollIntoView = (idx: number): void => {
         const nav = ctx.nav.get();
@@ -284,9 +297,10 @@ export function a11y<T extends VListItem = VListItem>(
       };
 
       const select = (idx: number, kbd: boolean): void => {
+        const it = getItem(idx);
+        if (it && isDisabled?.(it, idx)) return;
         focusIdx = idx;
         if (kbd) focusVis = true;
-        const it = getItem(idx);
         if (it && selId === it.id) {
           selId = undefined;
           selIdx = -1;
@@ -323,6 +337,7 @@ export function a11y<T extends VListItem = VListItem>(
         if (t === 0) return;
         let tgt = focusIdx >= 0 ? Math.min(focusIdx, t - 1) : 0;
         tgt = skip(tgt, 1, t);
+        if (tgt < 0) return;
         move(tgt);
       };
 
@@ -351,27 +366,29 @@ export function a11y<T extends VListItem = VListItem>(
         }
 
         const nav = ctx.nav.get();
+        const isX = config.axis.primary === "x";
+        let step = 1;
         if (nav.navigate) {
           switch (e.key) {
             case "ArrowUp": case "ArrowDown": case "ArrowLeft": case "ArrowRight":
             case "PageUp": case "PageDown": case "Home": case "End":
               n = nav.navigate(p, e.key, total);
+              if (isDisabled && n >= 0 && n < total) n = skipNav(nav.navigate, n, p, e.key, total, blocked, isX);
               break;
             default: return;
           }
         } else {
           const ud = nav.ud || 1;
           const lr = nav.lr;
-          const isX = config.axis.primary === "x";
           const lane = (d: number): number => (Math.abs(d) > 1 && p >= 0 ? clampPageTarget(p + d, p, Math.abs(d), total) : p + d);
           switch (e.key) {
             // A step of more than one item is a row (or, sideways in a
             // horizontal grid, a column): it keeps its lane at the edges
             // instead of clamping to the corner, as the page keys do (#60).
-            case "ArrowUp":    if (isX && !lr) return; n = lane(-(isX ? lr : ud)); break;
-            case "ArrowDown":  if (isX && !lr) return; n = lane(isX ? lr : ud); break;
-            case "ArrowLeft":  if (!isX && !lr) return; n = lane(-(isX ? ud : lr)); break;
-            case "ArrowRight": if (!isX && !lr) return; n = lane(isX ? ud : lr); break;
+            case "ArrowUp":    if (isX && !lr) return; step = isX ? lr : ud; n = lane(-step); break;
+            case "ArrowDown":  if (isX && !lr) return; step = isX ? lr : ud; n = lane(step); break;
+            case "ArrowLeft":  if (!isX && !lr) return; step = isX ? ud : lr; n = lane(-step); break;
+            case "ArrowRight": if (!isX && !lr) return; step = isX ? ud : lr; n = lane(step); break;
             case "PageUp":
             case "PageDown": {
               // The cache is indexed by the rendered entry — groups() counts a
@@ -389,6 +406,7 @@ export function a11y<T extends VListItem = VListItem>(
               // stays in the same column rather than jumping to the corner
               // (Home/End). #60
               n = clampPageTarget(e.key === "PageUp" ? p - delta : p + delta, p, ud, total);
+              step = ud;
               break;
             }
             case "Home": n = 0; break;
@@ -401,8 +419,8 @@ export function a11y<T extends VListItem = VListItem>(
         else if (n >= total) n = total - 1;
 
         e.preventDefault();
-        n = skip(n, n >= p ? 1 : -1, total);
-        if (n !== p) move(n);
+        n = skip(n, (n >= p ? 1 : -1) * (isDisabled ? step : 1), total);
+        if (n >= 0 && n !== p) move(n);
       });
 
       // ── Click handler ───────────────────────────────────────────
@@ -413,6 +431,12 @@ export function a11y<T extends VListItem = VListItem>(
         if (!el) return;
         const layoutIdx = +el.dataset.index!;
         if (layoutIdx < 0) return;
+        const idx = toDataIndex(layoutIdx);
+        const it = idx >= 0 ? getItem(idx) : undefined;
+        const hdr = !it || !!(it as Record<string, unknown>).__groupHeader;
+        // A disabled row is a no-op: no focus, no focusVis change. A header
+        // still takes the tab stop (#352) and is never selected.
+        if (!hdr && isDisabled?.(it, idx)) return;
         // A click on any rendered row is a click into the list: it takes focus
         // even when the row is not a selection target. The attribute is a
         // layout index under groups()/table()/carousel(), where a group header
@@ -421,10 +445,7 @@ export function a11y<T extends VListItem = VListItem>(
         // holds without a header ever being selected. #381
         focusVis = false;
         focusTarget.focus({ preventScroll: true });
-        const idx = toDataIndex(layoutIdx);
-        if (idx < 0) return;
-        const it = getItem(idx);
-        if (!it || (it as Record<string, unknown>).__groupHeader) return;
+        if (idx < 0 || hdr) return;
         select(idx, false);
       });
 
