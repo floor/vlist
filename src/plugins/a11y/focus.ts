@@ -31,14 +31,18 @@ export function skipNav(
   key: string,
   total: number,
   blocked: (index: number) => boolean,
+  isX?: boolean,
 ): number {
+  const rk = key === "PageDown" ? (isX ? "ArrowRight" : "ArrowDown")
+    : key === "PageUp" ? (isX ? "ArrowLeft" : "ArrowUp")
+    : key;
   let i = from;
   for (let s = 0; s < total && blocked(i); s++) {
-    const nxt = nav(i, key, total);
+    const nxt = nav(i, rk, total);
     if (nxt === i || nxt < 0 || nxt >= total) break;
     i = nxt;
   }
-  return blocked(i) && prev >= 0 && key !== "Home" && key !== "End" && !blocked(prev) ? prev : i;
+  return blocked(i) && prev >= 0 && rk !== "Home" && rk !== "End" && !blocked(prev) ? prev : i;
 }
 
 /**

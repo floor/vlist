@@ -586,7 +586,7 @@ export function selection<T extends VListItem = VListItem>(
             const next = nav.navigate(state.focusedIndex, k, navTotal);
             if (next !== state.focusedIndex) {
               state.focusedIndex = Math.max(0, Math.min(next, navTotal - 1));
-              if (isDisabled) state.focusedIndex = skipNav(nav.navigate, state.focusedIndex, prevFocus, k, navTotal, rowBlocked);
+              if (isDisabled) state.focusedIndex = skipNav(nav.navigate, state.focusedIndex, prevFocus, k, navTotal, rowBlocked, isX);
             }
             state.focusVisible = true;
             handled = true;

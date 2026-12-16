@@ -166,8 +166,7 @@ export function a11y<T extends VListItem = VListItem>(
           return;
         }
         const li = toLayoutIndex(focusIdx);
-        if (li === activeLayoutIdx) return;
-        setActive(li);
+        if (li !== activeLayoutIdx) setActive(li);
       };
 
       ctx.render.setStateFn((_i: number, is: ItemState): void => {
@@ -210,9 +209,8 @@ export function a11y<T extends VListItem = VListItem>(
             target = skip(i, 1, total);
           }
           focusIdx = target;
-          if (target < 0) focusVis = false;
-          else if (keyboard !== "preserve") focusVis = keyboard === true;
-          setActive(focusVis && target >= 0 ? toLayoutIndex(target) : -1);
+          focusVis = target >= 0 && (keyboard === "preserve" ? focusVis : keyboard === true);
+          setActive(focusVis ? toLayoutIndex(target) : -1);
           if (target >= 0) {
             _focusEvt.id = target === i ? id : getItem(target)!.id;
             _focusEvt.index = target;
@@ -368,20 +366,20 @@ export function a11y<T extends VListItem = VListItem>(
         }
 
         const nav = ctx.nav.get();
+        const isX = config.axis.primary === "x";
         let step = 1;
         if (nav.navigate) {
           switch (e.key) {
             case "ArrowUp": case "ArrowDown": case "ArrowLeft": case "ArrowRight":
             case "PageUp": case "PageDown": case "Home": case "End":
               n = nav.navigate(p, e.key, total);
-              if (isDisabled && n >= 0 && n < total) n = skipNav(nav.navigate, n, p, e.key, total, blocked);
+              if (isDisabled && n >= 0 && n < total) n = skipNav(nav.navigate, n, p, e.key, total, blocked, isX);
               break;
             default: return;
           }
         } else {
           const ud = nav.ud || 1;
           const lr = nav.lr;
-          const isX = config.axis.primary === "x";
           const lane = (d: number): number => (Math.abs(d) > 1 && p >= 0 ? clampPageTarget(p + d, p, Math.abs(d), total) : p + d);
           switch (e.key) {
             // A step of more than one item is a row (or, sideways in a

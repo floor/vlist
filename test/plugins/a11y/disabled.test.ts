@@ -280,4 +280,38 @@ describe("a11y isDisabled", () => {
     list.destroy();
     container.remove();
   });
+
+  it("steps one masonry lane row on PageDown onto a disabled cell and handles ArrowLeft/Right and Home/End", async () => {
+    const container = createContainer({ width: 300, height: 500 });
+    const items = createTestItems(60);
+    const list = createVList<TestItem>(
+      { container, items, item: { height: 40, template: simpleTemplate } },
+      [
+        masonry({ columns: 3 }),
+        a11y<TestItem>({ isDisabled: (_item, index) => index === 0 || index === 1 || index === 4 || index === 39 || index === 59 }),
+      ],
+    );
+    await flush();
+
+    // ArrowRight/ArrowLeft across disabled index 4 in the same row.
+    click(container, 3);
+    press(container, "ArrowRight");
+    expect(active(container)).toBe(row(container, 5).id);
+    press(container, "ArrowLeft");
+    expect(active(container)).toBe(row(container, 3).id);
+
+    // From index 3 (lane 0, pos 1), PageDown jumps 12 rows to index 39 (disabled).
+    // Retry must step one row in lane 0 to 42, not jump another full page to 57.
+    press(container, "PageDown");
+    expect(active(container)).toBe(row(container, 42).id);
+
+    // Home skips disabled 0 and 1 to land on 2; End skips disabled 59 to land on 58.
+    press(container, "Home");
+    expect(active(container)).toBe(row(container, 2).id);
+    press(container, "End");
+    expect(active(container)).toBe(row(container, 58).id);
+
+    list.destroy();
+    container.remove();
+  });
 });
