@@ -201,15 +201,16 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // made on 2026-10-18 instead of trimming the fix's machinery.
   // A budget moves by the repo's own rule: a measured overrun moves the pin to
   // measured + 1%, recorded in the pull request.
-  // #587: syncActiveDescendant clears detached aria-activedescendant on commit.
-  // Measured 12815 B gzipped (+99 B over 12716 B on main after #585); +1% is
-  // 12943.15, so the pin moves from kb(12.51) (12810) to kb(12.641) (12944)
-  // per lead decision (Achilles).
-  a11y: kb(12.641),
-  // #587: syncActiveDescendant + #586 shadow-root retainFocus. Measured
-  // 14427 B gzipped; +1% is 14571.27, so the pin moves from kb(14.067)
-  // (14404) to kb(14.231) (14572) per lead decision (Achilles).
-  selection: kb(14.231),
+  // #590: isDisabled keeps disabled items out of selection and focus. Measured
+  // 13001 B gzipped; ceil(13001 * 1.01) = 13132, so the pin moves from
+  // kb(12.641) (12944) to kb(12.825) (13132) per owner approval ("say yes";
+  // standing rule 2026-11-19 "do not block because of the budget. just raise").
+  a11y: kb(12.825),
+  // #590: isDisabled keeps disabled items out of selection and focus. Measured
+  // 14788 B gzipped; ceil(14788 * 1.01) = 14936, so the pin moves from
+  // kb(14.231) (14572) to kb(14.586) (14936) per owner approval ("say yes";
+  // standing rule 2026-11-19 "do not block because of the budget. just raise").
+  selection: kb(14.586),
   data: kb(15.45),
   scrollbar: kb(13.53),
   sortable: kb(14.26),
