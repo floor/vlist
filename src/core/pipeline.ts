@@ -217,7 +217,7 @@ function applyTemplate<T extends VListItem>(
   publicIndex: number,
   rc: RenderConfig,
 ): boolean {
-  let result: string | HTMLElement;
+  let result: string | Node;
   try {
     result = template(item, publicIndex, itemState);
   } catch (err: unknown) {

@@ -240,7 +240,7 @@ export const createMasonryRenderer = <T extends VListItem = VListItem>(
    */
   const applyTemplate = (
     element: HTMLElement,
-    result: string | HTMLElement,
+    result: string | Node,
   ): void => {
     if (typeof result === "string") {
       element.innerHTML = result;

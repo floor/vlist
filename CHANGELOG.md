@@ -11,6 +11,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ## [Unreleased]
 
+### Added
+
+- `ItemTemplate` now accepts any DOM `Node` (`string | Node`, widened from `string | HTMLElement`), so templates can return a `DocumentFragment` or `Text` node in addition to an HTML string or `HTMLElement`.
+
 ## [3.12.0] - 2026-12-16
 
 Disabled items and accessibility: `selection()` and `a11y()` take an `isDisabled` predicate that keeps disabled rows out of selection and off the active option; focus recovers when a focused row is removed without stealing focus back if the user moves elsewhere (including inside open shadow roots), and `aria-activedescendant` clears while the active row is scrolled out of the rendered range and restores when it returns. Every list instance now gets its own row DOM IDs, and exit and drag clones are inert and id-free.
