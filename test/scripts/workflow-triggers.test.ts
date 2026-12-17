@@ -19,7 +19,6 @@ function load(name: string): WorkflowFile {
 test("no workflow triggers on pull_request_target or a schedule", () => {
   const files = readdirSync(dir).filter((name) => name.endsWith(".yml") || name.endsWith(".yaml"));
   expect(files.length).toBeGreaterThan(0);
-  expect(files).toContain("contributions.yml");
   expect(files).toContain("contributions-record.yml");
   expect(files).toContain("outside-intake.yml");
   for (const name of files) {
@@ -29,16 +28,14 @@ test("no workflow triggers on pull_request_target or a schedule", () => {
   }
 });
 
-test("both writers follow the same pull request recorder", () => {
+test("outside-intake follows the pull request recorder", () => {
   const recorder = load("contributions-record.yml");
-  const moves = load("contributions.yml");
   const intake = load("outside-intake.yml");
   expect(recorder.name).toBe("Outside contribution record");
   expect(recorder.on?.pull_request).toEqual({
     types: ["opened", "reopened", "ready_for_review", "synchronize"],
   });
   const recorded = { workflows: ["Outside contribution record"], types: ["completed"] };
-  expect(moves.on?.workflow_run).toEqual(recorded);
   expect(intake.on?.workflow_run).toEqual(recorded);
   expect(Object.keys(intake.on ?? {})).not.toContain("pull_request");
 });
