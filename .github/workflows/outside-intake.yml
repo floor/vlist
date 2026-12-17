@@ -254,7 +254,7 @@ jobs:
             }
           }
 
-          if (process.env.GITHUB_EVENT_PATH) {
+          if (!process.argv[1] || import.meta.url.includes('[eval')) {
             await main();
           }
           JS
