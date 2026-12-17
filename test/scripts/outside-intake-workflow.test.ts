@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 interface WorkflowStep { name?: string; uses?: string; run?: string }
 interface Workflow {
   on: Record<string, unknown>;
+  concurrency?: { group?: string; "cancel-in-progress"?: boolean };
   jobs: { acknowledge: { steps: WorkflowStep[] } };
 }
 
@@ -39,8 +40,11 @@ interface Logic {
   formatReplyBy: (createdAt: string) => string;
   buildMessage: (kind: "issue" | "pr" | "comment", marker: string, author: string, createdAt: string) => string;
   isIntakeAck: (comment: CommentRecord) => boolean;
+  parsePullRecord: (text: string) => { number: number; action: string; headSha: string };
   decideIntake: (params: {
     isComment: boolean;
+    isPull?: boolean;
+    pullAction?: string;
     issueState: string;
     subject: Actor;
     subjectId: number;
@@ -53,14 +57,18 @@ const workflowPath = resolve(import.meta.dir, "../../.github/workflows/outside-i
 const raw = readFileSync(workflowPath, "utf8");
 const doc = Bun.YAML.parse(raw) as Workflow;
 
-async function loadLogic(): Promise<Logic> {
+function extractScript(): string {
   const run = doc.jobs.acknowledge.steps.find((step) => typeof step.run === "string")?.run;
   if (typeof run !== "string" || run === "") throw new Error("missing run script");
   const header = "<<'JS'\n";
   const start = run.indexOf(header);
   const end = run.lastIndexOf("\nJS");
   if (start < 0 || end <= start) throw new Error("inline script not found");
-  const code = run.slice(start + header.length, end) + "\n";
+  return run.slice(start + header.length, end) + "\n";
+}
+
+async function loadLogic(): Promise<Logic> {
+  const code = extractScript();
   if (!code.includes("export function decideIntake")) {
     throw new Error("extracted script has no exported decideIntake");
   }
@@ -191,5 +199,122 @@ describe("outside-intake workflow logic", () => {
     expect(logic.buildMessage("comment", marker, "alice", "2026-12-17T21:15:00Z")).toBe(
       `${marker}\n\nThanks, @alice. We're looking at it and will reply here by Dec 18, 01:15 UTC.\n\n_This is an automatic message._`,
     );
+  });
+
+  test("another bot comment between our acknowledgement and an outside comment does not trigger a second ack", () => {
+    const res = logic.decideIntake({
+      isComment: true,
+      issueState: "open",
+      subject: outsideUser("reporter", "COLLABORATOR"),
+      subjectId: 35,
+      comments: [
+        botAck(30, "<!-- outside-intake:issue_comment:29 -->"),
+        { id: 32, user: { type: "Bot", login: "codecov[bot]" }, author_association: "NONE", body: "Coverage 95%" },
+        { id: 35, ...outsideUser("reporter", "COLLABORATOR"), body: "Following up." },
+      ],
+      priorMarkers: new Set(["<!-- outside-intake:issue_comment:35 -->"]),
+    });
+    expect(res.postComment).toBe(false);
+    expect(res.labels).toEqual(["triage:new"]);
+  });
+
+  test("rapid outside comments where our ack id is greater than the second comment id get only one ack and serialize per item", () => {
+    const group = doc.concurrency?.group ?? "";
+    expect(group).not.toContain("comment.id");
+    expect(group).toContain("issue.number");
+    expect(group).toContain("pull_requests[0].number");
+
+    const res = logic.decideIntake({
+      isComment: true,
+      issueState: "open",
+      subject: outsideUser("reporter", "COLLABORATOR"),
+      subjectId: 51,
+      comments: [
+        { id: 50, ...outsideUser("reporter", "COLLABORATOR"), body: "First comment." },
+        { id: 51, ...outsideUser("reporter", "COLLABORATOR"), body: "Second comment right after." },
+        botAck(52, "<!-- outside-intake:issue_comment:50 -->"),
+      ],
+      priorMarkers: new Set(["<!-- outside-intake:issue_comment:51 -->"]),
+    });
+    expect(res.postComment).toBe(false);
+    expect(res.labels).toEqual(["triage:new"]);
+  });
+
+  test("detects intake markers separated by CRLF line endings", () => {
+    const crlfAck: CommentRecord = {
+      id: 60,
+      user: { type: "Bot", login: "github-actions[bot]" },
+      author_association: "NONE",
+      body: "<!-- outside-intake:issue_comment:59 -->\r\n\r\nThanks, @alice.\r\n\r\n_This is an automatic message._",
+    };
+    expect(logic.isIntakeAck(crlfAck)).toBe(true);
+    const res = logic.decideIntake({
+      isComment: true,
+      issueState: "open",
+      subject: outsideUser("alice", "NONE"),
+      subjectId: 59,
+      comments: [crlfAck],
+      priorMarkers: new Set(["<!-- outside-intake:issue_comment:59 -->"]),
+    });
+    expect(res.postComment).toBe(false);
+    expect(res.labels).toEqual([]);
+  });
+
+  test("workflow_run PR path: opened gets PR message + both labels, synchronize gets nothing", () => {
+    const sha = "0123456789abcdef0123456789abcdef01234567";
+    const openedRec = logic.parsePullRecord(JSON.stringify({ number: 77, action: "opened", headSha: sha }));
+    expect(openedRec).toEqual({ number: 77, action: "opened", headSha: sha });
+
+    const opened = logic.decideIntake({
+      isComment: false,
+      isPull: true,
+      pullAction: openedRec.action,
+      issueState: "open",
+      subject: outsideUser("contributor", "FIRST_TIME_CONTRIBUTOR"),
+      subjectId: 77,
+      comments: [],
+      priorMarkers: new Set(["<!-- outside-intake:pull_request:77 -->"]),
+    });
+    expect(opened.postComment).toBe(true);
+    expect(opened.labels).toEqual(["triage:new", "triage:acknowledged"]);
+    expect(logic.buildMessage("pr", "<!-- outside-intake:pull_request:77 -->", "contributor", "2026-12-17T21:15:00Z"))
+      .toContain("Thanks for this pull request, @contributor.");
+
+    const syncRec = logic.parsePullRecord(JSON.stringify({ number: 77, action: "synchronize", headSha: sha }));
+    const synced = logic.decideIntake({
+      isComment: false,
+      isPull: true,
+      pullAction: syncRec.action,
+      issueState: "open",
+      subject: outsideUser("contributor", "FIRST_TIME_CONTRIBUTOR"),
+      subjectId: 77,
+      comments: [],
+      priorMarkers: new Set(["<!-- outside-intake:pull_request:77 -->"]),
+    });
+    expect(synced.postComment).toBe(false);
+    expect(synced.labels).toEqual([]);
+  });
+
+  test("main() entry guard runs on stdin (as Actions does) and does not run when imported", () => {
+    const code = extractScript();
+    // On stdin with a nonexistent GITHUB_EVENT_PATH, main() is invoked and fails trying to read it.
+    const stdinProc = Bun.spawnSync(["node", "--input-type=module"], {
+      stdin: new TextEncoder().encode(code),
+      env: { ...process.env, GITHUB_EVENT_PATH: "/nonexistent/outside-intake-event.json" },
+    });
+    expect(stdinProc.exitCode).not.toBe(0);
+
+    // When imported as a module file (even with GITHUB_EVENT_PATH set), main() does not run.
+    const dir = mkdtempSync(join(tmpdir(), "outside-intake-guard-"));
+    try {
+      const file = join(dir, "logic.mjs");
+      writeFileSync(file, code);
+      const importProc = Bun.spawnSync(["node", "--input-type=module", "-e", `await import(${JSON.stringify(pathToFileURL(file).href)});`], {
+        env: { ...process.env, GITHUB_EVENT_PATH: "/nonexistent/outside-intake-event.json" },
+      });
+      expect(importProc.exitCode).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

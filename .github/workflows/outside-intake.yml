@@ -14,10 +14,10 @@ permissions:
   issues: write
   pull-requests: write
 
-# The group identifies a delivery, rather than a thread. Separate comments on
-# the same discussion can proceed without replacing each other's pending runs.
+# Serialize per item (issue or PR) so rapid outside comments cannot race and
+# post duplicate acknowledgements.
 concurrency:
-  group: outside-intake-${{ github.event_name }}-${{ github.event.comment.id || github.event.issue.number || github.event.workflow_run.id }}
+  group: outside-intake-${{ github.event.issue.number || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.id }}
   cancel-in-progress: false
 
 jobs:
@@ -46,7 +46,8 @@ jobs:
           import { readFile } from 'node:fs/promises';
 
           const ACTION_LOGIN = 'github-actions[bot]';
-          const INTERNAL_LOGINS = new Set(['floor', 'drjonze', ACTION_LOGIN]);
+          const HUMAN_MAINTAINER_LOGINS = new Set(['floor', 'drjonze']);
+          const INTERNAL_LOGINS = new Set([...HUMAN_MAINTAINER_LOGINS, ACTION_LOGIN]);
           const INTERNAL_ASSOCIATIONS = new Set(['OWNER', 'MEMBER']);
           const NEW_LABEL = 'triage:new';
           const ACKNOWLEDGED_LABEL = 'triage:acknowledged';
@@ -91,38 +92,67 @@ jobs:
             return `${marker}\n\n${body}\n\n${MESSAGES.footer}`;
           }
 
+          export function isHumanMaintainer(comment) {
+            const login = typeof comment?.user?.login === 'string' ? comment.user.login.toLowerCase() : '';
+            if (comment?.user?.type !== 'User' || login === '' || login.endsWith('[bot]')) return false;
+            return HUMAN_MAINTAINER_LOGINS.has(login) || INTERNAL_ASSOCIATIONS.has(comment.author_association);
+          }
+
+          export function parsePullRecord(text) {
+            let record;
+            try {
+              record = JSON.parse(text);
+            } catch {
+              throw new Error('Invalid pull request record');
+            }
+            const number = record && record.number;
+            const action = record && record.action;
+            const headSha = record && record.headSha;
+            if (!Number.isSafeInteger(number) || number < 1) throw new Error('Invalid pull request number');
+            if (typeof action !== 'string' || !['opened', 'reopened', 'ready_for_review', 'synchronize'].includes(action)) {
+              throw new Error('Invalid pull request action');
+            }
+            if (typeof headSha !== 'string' || !/^[0-9a-f]{40}$/.test(headSha)) {
+              throw new Error('Invalid pull request head');
+            }
+            return { number, action, headSha };
+          }
+
           export function isIntakeAck(comment) {
             return comment?.user?.type === 'Bot'
               && comment.user.login === ACTION_LOGIN
               && typeof comment.body === 'string'
-              && comment.body.split('\n').some((line) => /^<!-- outside-intake:[^>]+ -->$/.test(line));
+              && comment.body.split(/\r?\n/).some((line) => /^<!-- outside-intake:[^>]+ -->$/.test(line));
           }
 
-          export function decideIntake({ isComment, issueState, subject, subjectId, comments, priorMarkers }) {
+          export function decideIntake({ isComment, isPull = false, pullAction, issueState, subject, comments, priorMarkers }) {
             if (!isOutsideActor(subject) || issueState !== 'open') {
+              return { postComment: false, labels: [] };
+            }
+            if (isPull && pullAction && pullAction !== 'opened') {
               return { postComment: false, labels: [] };
             }
 
             const alreadyHandled = comments.some((comment) => comment.user?.type === 'Bot'
               && comment.user.login === ACTION_LOGIN
               && typeof comment.body === 'string'
-              && comment.body.split('\n').some((line) => priorMarkers.has(line)));
+              && comment.body.split(/\r?\n/).some((line) => priorMarkers.has(line)));
             if (alreadyHandled) {
               return { postComment: false, labels: [] };
             }
 
-            // Skip repeat acknowledgements when our own ack is the latest non-outsider
-            // comment before this one (three outside comments in a row get one reply).
-            // The triage:new signal still fires for every outside comment.
+            // Scan the full comment list from the end, stopping only on our own
+            // ack (skip repeat) or a human maintainer reply (reset). Other bots
+            // and outside comments do not reset the guard, and scanning the full
+            // list covers rapid comments where our ack id > second comment id.
             let skipAck = false;
-            const prior = isComment ? comments.filter((c) => c.id < subjectId) : comments;
-            for (let i = prior.length - 1; i >= 0; i--) {
-              const c = prior[i];
+            for (let i = comments.length - 1; i >= 0; i--) {
+              const c = comments[i];
               if (isIntakeAck(c)) {
                 skipAck = true;
                 break;
               }
-              if (!isOutsideActor(c)) break;
+              if (isHumanMaintainer(c)) break;
             }
 
             // Each outside comment (and each new item) sets triage:new again so
@@ -175,28 +205,15 @@ jobs:
 
             const repoPath = 'repos/' + repository;
             let issue = event.issue;
+            let pullAction;
             if (isPull) {
-              let record;
-              try {
-                record = JSON.parse(await readFile('intake-pr/pr-event.json', 'utf8'));
-              } catch {
-                throw new Error('Invalid pull request record');
-              }
-              const prNumber = record && record.number;
-              const action = record && record.action;
-              const headSha = record && record.headSha;
-              if (!Number.isSafeInteger(prNumber) || prNumber < 1) throw new Error('Invalid pull request number');
-              if (typeof action !== 'string' || !['opened', 'reopened', 'ready_for_review', 'synchronize'].includes(action)) {
-                throw new Error('Invalid pull request action');
-              }
-              if (typeof headSha !== 'string' || !/^[0-9a-f]{40}$/.test(headSha)) {
-                throw new Error('Invalid pull request head');
-              }
-              if (action !== 'opened') process.exit(0);
-              issue = await (await request('GET', repoPath + '/pulls/' + prNumber)).json();
+              const record = parsePullRecord(await readFile('intake-pr/pr-event.json', 'utf8'));
+              pullAction = record.action;
+              if (pullAction !== 'opened') process.exit(0);
+              issue = await (await request('GET', repoPath + '/pulls/' + record.number)).json();
               const runHeadSha = event.workflow_run && event.workflow_run.head_sha;
               const pullSha = issue && issue.head && issue.head.sha;
-              if (typeof runHeadSha !== 'string' || runHeadSha === '' || pullSha !== runHeadSha || headSha !== runHeadSha) {
+              if (typeof runHeadSha !== 'string' || runHeadSha === '' || pullSha !== runHeadSha || record.headSha !== runHeadSha) {
                 process.exit(0);
               }
             }
@@ -231,9 +248,10 @@ jobs:
             const comments = await listComments();
             const decision = decideIntake({
               isComment,
+              isPull,
+              pullAction,
               issueState: liveIssue.state,
               subject,
-              subjectId,
               comments,
               priorMarkers,
             });
@@ -254,7 +272,7 @@ jobs:
             }
           }
 
-          if (!process.argv[1] || import.meta.url.includes('[eval')) {
+          if (import.meta.url.includes('[eval')) {
             await main();
           }
           JS
