@@ -436,12 +436,18 @@ export type ScrollbarPadding = number | {
   left?: number;
 };
 
-/** Item template function */
+/**
+ * Item template function.
+ *
+ * Returns an HTML string (assigned to the row's `innerHTML`) or any DOM `Node`
+ * (`HTMLElement`, `DocumentFragment`, `Text`, etc.), which clears the row and
+ * appends the node (moving a `DocumentFragment`'s children into the row).
+ */
 export type ItemTemplate<T = VListItem> = (
   item: T,
   index: number,
   state: ItemState,
-) => string | HTMLElement;
+) => string | Node;
 
 /** Tree-specific state available in templates when the tree plugin is active */
 export interface TreeState {
