@@ -226,8 +226,9 @@ export const createScrollbar = (
   let maxThumbTravel = 0;
   let isDragging = false;
   let isHovering = false;
-  let dragStartPos = 0;
-  let dragStartScrollPosition = 0;
+  let dragPointerPos = 0;
+  let dragOffset = 0;
+  let syncingDrag = false;
   let currentScrollPosition = 0;
   let hideTimeout: ReturnType<typeof setTimeout> | null = null;
   let visible = false;
@@ -394,10 +395,9 @@ export const createScrollbar = (
     }
     syncTrackOffset();
 
-    updatePosition(currentScrollPosition);
-
     // Check if scrollbar is needed
     if (!enabled || totalSize <= containerSize) {
+      updatePosition(currentScrollPosition);
       track.style.display = "none";
       track.classList.remove(`${classPrefix}-scrollbar--visible`);
       visible = false;
@@ -416,8 +416,9 @@ export const createScrollbar = (
     // Calculate max thumb travel distance
     maxThumbTravel = trackLength - thumbSize;
 
-    // Update position with current scroll
-    updatePosition(currentScrollPosition);
+    // While dragging, keep the thumb under the held pointer as bounds change.
+    if (isDragging) applyDragPosition();
+    else updatePosition(currentScrollPosition);
 
     if (!autoHide) {
       show();
@@ -507,23 +508,20 @@ export const createScrollbar = (
     return 0;
   };
 
-  // 'scroll' — immediate first scroll by one containerSize toward click
-  const firePageScroll = (): void => {
+  const stepPageScroll = (delta: number): boolean => {
     const maxScroll = totalSize - containerSize;
     const dir = pageScrollDirection(maxScroll);
-    if (dir === 0) { clearRepeat(); return; }
-    if (dir === -1) {
-      if (pageScrollPosition <= 0) { clearRepeat(); return; }
-      const newPos = Math.max(0, pageScrollPosition - containerSize);
-      pageScrollPosition = newPos;
-      onScroll(newPos);
-    } else {
-      if (pageScrollPosition >= maxScroll) { clearRepeat(); return; }
-      const newPos = Math.min(maxScroll, pageScrollPosition + containerSize);
-      pageScrollPosition = newPos;
-      onScroll(newPos);
-    }
-    show();
+    if (!dir) { clearRepeat(); return false; }
+    const newPos = Math.max(0, Math.min(maxScroll, pageScrollPosition + dir * delta));
+    if (newPos === pageScrollPosition) { clearRepeat(); return false; }
+    pageScrollPosition = newPos;
+    onScroll(newPos);
+    return true;
+  };
+
+  // 'scroll' — immediate first scroll by one containerSize toward click
+  const firePageScroll = (): void => {
+    if (stepPageScroll(containerSize)) show();
   };
 
   // Continuous RAF loop — runs after initial delay while mouse is held
@@ -535,28 +533,12 @@ export const createScrollbar = (
       return;
     }
 
-    const maxScroll = totalSize - containerSize;
     const dt = timestamp - repeatLastTime;
     repeatLastTime = timestamp;
 
-    const dir = pageScrollDirection(maxScroll);
-    if (dir === 0) { clearRepeat(); return; }
-
     // Speed in px/ms, capped so one frame never overshoots more than containerSize
-    const speed = (PAGE_SCROLL_SPEED_PPS * containerSize) / 1000;
-    const delta = Math.min(speed * dt, containerSize);
-
-    if (dir === -1) {
-      if (pageScrollPosition <= 0) { clearRepeat(); return; }
-      const newPos = Math.max(0, pageScrollPosition - delta);
-      pageScrollPosition = newPos;
-      onScroll(newPos);
-    } else {
-      if (pageScrollPosition >= maxScroll) { clearRepeat(); return; }
-      const newPos = Math.min(maxScroll, pageScrollPosition + delta);
-      pageScrollPosition = newPos;
-      onScroll(newPos);
-    }
+    const delta = Math.min((PAGE_SCROLL_SPEED_PPS * containerSize * dt) / 1000, containerSize);
+    if (!stepPageScroll(delta)) return;
     // Keep scrollbar visible without creating a new hide timer every frame
     clearHideTimeout();
     repeatRafId = requestAnimationFrame(tickContinuousScroll);
@@ -573,6 +555,17 @@ export const createScrollbar = (
     scheduleHide();
   };
 
+  const applyDragPosition = (): void => {
+    const maxScroll = totalSize - containerSize;
+    if (syncingDrag || maxThumbTravel <= 0 || maxScroll <= 0) return;
+    const position = Math.max(0, Math.min(dragPointerPos - dragOffset, maxThumbTravel)) / maxThumbTravel * maxScroll;
+    syncingDrag = true;
+    // Immediate visual response even if the consumer's scroll event is deferred.
+    updatePosition(position);
+    onScroll(position);
+    syncingDrag = false;
+  };
+
   const handlePointerDown = (event: PointerEvent): void => {
     if (!enabled || event.button !== 0 || pointerId !== null || maxThumbTravel <= 0) return;
     event.preventDefault(); event.stopPropagation();
@@ -582,8 +575,8 @@ export const createScrollbar = (
     captureTarget.setPointerCapture(pointerId);
     clearHideTimeout();
     if (isDragging) {
-      dragStartPos = mousePos(event);
-      dragStartScrollPosition = currentScrollPosition;
+      dragPointerPos = mousePos(event);
+      dragOffset = dragPointerPos - (lastThumbPosition > 0 ? lastThumbPosition : 0);
       track.classList.add(`${classPrefix}-scrollbar--dragging`);
     } else if (clickBehavior === 'jump') {
       handleTrackClick(event);
@@ -601,12 +594,8 @@ export const createScrollbar = (
   const handlePointerMove = (event: PointerEvent): void => {
     if (!isDragging || event.pointerId !== pointerId) return;
     event.stopPropagation();
-    const delta = mousePos(event) - dragStartPos;
-    const maxScroll = Math.max(0, totalSize - containerSize);
-    const position = Math.max(0, Math.min(dragStartScrollPosition + delta / maxThumbTravel * maxScroll, maxScroll));
-    // Immediate visual response even if the consumer's scroll event is deferred.
-    updatePosition(position);
-    onScroll(position);
+    dragPointerPos = mousePos(event);
+    applyDragPosition();
   };
 
   // =============================================================================

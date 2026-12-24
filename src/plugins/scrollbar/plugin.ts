@@ -44,6 +44,16 @@ export function scrollbar<T extends VListItem = VListItem>(
   let lastBoundsContainer = 0;
   let syncNativeBar = (): void => {};
 
+  const syncBounds = (): void => {
+    const total = engineState.totalSize + mainAxisPadding;
+    const container = engineState.containerSize;
+    if (total !== lastBoundsTotal || container !== lastBoundsContainer) {
+      lastBoundsTotal = total;
+      lastBoundsContainer = container;
+      sb?.updateBounds(total, container);
+    }
+  };
+
   return {
     name: "scrollbar",
     priority: 15,
@@ -126,24 +136,19 @@ export function scrollbar<T extends VListItem = VListItem>(
 
     hooks: {
       onAfterScroll(scrollPosition: number): void {
-        const total = engineState.totalSize + mainAxisPadding;
-        const container = engineState.containerSize;
-        if (total !== lastBoundsTotal || container !== lastBoundsContainer) {
-          lastBoundsTotal = total;
-          lastBoundsContainer = container;
-          sb?.updateBounds(total, container);
-        }
+        syncBounds();
         sb?.updatePosition(scrollPosition);
         sb?.show();
       },
 
+      onCommit(): void {
+        syncBounds();
+      },
+
       onResize(): void {
         syncNativeBar();
-        const total = engineState.totalSize + mainAxisPadding;
-        const container = engineState.containerSize;
-        lastBoundsTotal = total;
-        lastBoundsContainer = container;
-        sb?.updateBounds(total, container);
+        lastBoundsTotal = -1;
+        syncBounds();
       },
     },
 

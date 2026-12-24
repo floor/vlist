@@ -43,10 +43,10 @@ const items = jump
   ? Array.from({ length: 100 }, (_, i) => ({ id: i, h: i === 17 ? 4000 : 40 }))
   : Array.from({ length: 80 }, (_, i) => ({ id: i, h: i >= 65 ? 110 : (i % 4 === 0 ? 72 : 36) }));
 const plugins = [autosize()];
-if (kind === "synthetic") plugins.push(scrollbar({ autoHide: false }));
+if (kind === "synthetic" || kind === "auto") plugins.push(scrollbar({ autoHide: false }));
 if (kind === "page") plugins.unshift(page());
 if (jump) plugins.push(snapshots());
-const mode = kind === "synthetic" ? "synthetic" : "native";
+const mode = kind === "synthetic" ? "synthetic" : (kind === "auto" ? "auto" : "native");
 window.list = createVList({
   container: "#list",
   items,
@@ -342,6 +342,121 @@ try {
       } finally {
         await page.close();
       }
+    }
+  }
+
+  // #596: while the button is held past the end, custom thumb stays at the
+  // track end on every frame (Auto & Synthetic), and native scrollTop does not
+  // oscillate or move back under small pointer movement while held.
+  for (const kind of ["auto", "synthetic", "native"]) {
+    const page = await browser.newPage();
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.stack ?? String(e)));
+    try {
+      await open(page, `kind=${kind}&axis=y&fixture=drag`);
+      const start = await page.evaluate(() => window.sample());
+      const custom = kind !== "native";
+      let origin = custom
+        ? { cross: start.trackCross + start.trackThickness / 2, along: start.thumbCenter }
+        : null;
+      if (!custom) {
+        for (const dy of [8, 12, 16, 20, 28, 36]) {
+          await page.evaluate(() => window.list.scrollToIndex(0));
+          await sleep(50);
+          const pt = along(start, dy);
+          const before = await page.evaluate(() => window.sample().pos);
+          await press(page, false, pt);
+          await page.mouse.down();
+          await sleep(30);
+          const ad = await page.evaluate(() => window.sample().pos);
+          await press(page, false, { cross: pt.cross, along: pt.along + 30 });
+          await sleep(40);
+          const am = await page.evaluate(() => window.sample().pos);
+          await page.mouse.up();
+          if (ad - before < 20 && am - ad > 40) { origin = pt; break; }
+        }
+        await page.evaluate(() => window.list.scrollToIndex(0));
+        await sleep(80);
+      }
+      check(!!origin, `${kind} #596 hold: grabbed thumb`, JSON.stringify(start));
+      if (!origin) continue;
+
+      await press(page, false, origin);
+      await page.mouse.down();
+      await sleep(20);
+      const endAlong = start.vpEnd + 48;
+      const steps = kind === "synthetic" ? 5 : 15;
+      for (let i = 1; i <= steps; i++) {
+        await press(page, false, { cross: origin.cross, along: origin.along + (endAlong - origin.along) * (i / steps) });
+        await sleep(kind === "synthetic" ? 10 : 25);
+      }
+
+      // Record every rAF frame while holding the button down past the end
+      await page.evaluate(() => {
+        window._holdFrames = [];
+        window._recording = true;
+        const tick = () => {
+          if (!window._recording) return;
+          window._holdFrames.push(window.sample());
+          requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+      if (custom) {
+        await sleep(600);
+      } else {
+        for (let i = 0; i < 10; i++) {
+          await sleep(60);
+          await press(page, false, { cross: origin.cross, along: endAlong + (i % 2 === 0 ? 2 : -2) });
+        }
+      }
+      const holdFrames = await page.evaluate(() => { window._recording = false; return window._holdFrames; });
+      const beforeUp = await page.evaluate(() => window.sample());
+      await page.mouse.up();
+      await settleAfterRelease(page);
+      const end = await page.evaluate(() => window.sample());
+
+      check(errors.length === 0, `${kind} #596 hold: no pageerror`, errors.join("\n"));
+      if (custom) {
+        const maxGap = Math.max(...holdFrames.map((f) => f.gap ?? 999));
+        check(
+          maxGap <= 1,
+          `${kind} #596 hold: custom thumb stays at track end (gap <= 1px) on every held frame`,
+          `maxGap=${maxGap} first=${JSON.stringify(holdFrames[0])} last=${JSON.stringify(holdFrames.at(-1))}`,
+        );
+        check(
+          end.gap != null && end.gap <= 1 && Math.abs(end.pos - beforeUp.pos) <= 1,
+          `${kind} #596 hold: after release, list stays at end with no jump`,
+          `beforeUp=${JSON.stringify(beforeUp)} end=${JSON.stringify(end)}`,
+        );
+      } else {
+        let reversals = 0;
+        let maxDrop = 0;
+        let prev = holdFrames[0]?.scrollTop ?? 0;
+        for (const f of holdFrames) {
+          if (f.scrollTop < prev - 2) {
+            reversals++;
+            maxDrop = Math.max(maxDrop, prev - f.scrollTop);
+          }
+          prev = f.scrollTop;
+        }
+        check(
+          reversals === 0,
+          `${kind} #596 hold: native thumb does not move back while held past end`,
+          `reversals=${reversals} maxDrop=${maxDrop} sample=${JSON.stringify(holdFrames.slice(0, 6))}`,
+        );
+        check(
+          end.nativeMax > 0 && Math.abs(end.scrollTop - end.nativeMax) <= 1,
+          `${kind} #596 hold: after release, native scrollTop settles at grown end`,
+          `beforeUp=${JSON.stringify(beforeUp)} end=${JSON.stringify(end)}`,
+        );
+      }
+    } catch (error) {
+      failures++;
+      checks++;
+      console.error(`FAIL ${kind} #596 hold: ${error.stack ?? error}`);
+    } finally {
+      await page.close();
     }
   }
 
