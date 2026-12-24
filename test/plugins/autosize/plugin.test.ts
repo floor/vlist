@@ -1542,11 +1542,16 @@ describe("autosize — custom & native thumb drag (#596)", () => {
 
     const plugin = autosize<TestItem>();
     plugin.setup!(mockCtx.ctx);
-    return { mockCtx, plugin, triggerMeasurement, published, shifts, track, thumb, scrollToIndex: () => scrollToIndex! };
+    const teardown = (): void => {
+      for (const h of mockCtx.destroyHandlers) h();
+      plugin.destroy!();
+      mockCtx.cleanup();
+    };
+    return { mockCtx, plugin, triggerMeasurement, published, shifts, track, thumb, scrollToIndex: () => scrollToIndex!, teardown };
   };
 
   it("publishes content height immediately during a custom thumb drag mid-list (catches dropping || customThumb)", () => {
-    const { mockCtx, plugin, triggerMeasurement, published, track } = setupDrag();
+    const { mockCtx, plugin, triggerMeasurement, published, track, teardown } = setupDrag();
     const state = mockCtx.engineState;
     state.scrollDirection = 1;
     state.scrollPosition = 150;
@@ -1564,12 +1569,11 @@ describe("autosize — custom & native thumb drag (#596)", () => {
 
     expect(published).toEqual([1070]);
 
-    plugin.destroy!();
-    mockCtx.cleanup();
+    teardown();
   });
 
   it("does not call snapToEnd from ResizeObserver while custom thumb is dragging at end (catches dropping && !customThumb)", () => {
-    const { mockCtx, plugin, triggerMeasurement, published, track } = setupDrag();
+    const { mockCtx, plugin, triggerMeasurement, published, track, teardown } = setupDrag();
     const state = mockCtx.engineState;
     state.containerSize = 300;
     state.scrollDirection = 1;
@@ -1595,13 +1599,12 @@ describe("autosize — custom & native thumb drag (#596)", () => {
     expect(published).toEqual([1070]);
     expect(mockCtx.scrollCalls).toEqual([]);
 
-    plugin.destroy!();
-    mockCtx.cleanup();
+    teardown();
   });
 
   it("clears pinnedToEnd on custom scrollbar pointerdown and native gutter pointerdown", () => {
     for (const kind of ["custom", "native"] as const) {
-      const { mockCtx, plugin, triggerMeasurement, thumb, scrollToIndex } = setupDrag();
+      const { mockCtx, plugin, triggerMeasurement, thumb, scrollToIndex, teardown } = setupDrag();
       const state = mockCtx.engineState;
       state.scrollDirection = 0;
       state.scrollPosition = 150;
@@ -1631,13 +1634,12 @@ describe("autosize — custom & native thumb drag (#596)", () => {
       triggerMeasurement(el, 120);
       expect(mockCtx.scrollCalls).toEqual([]);
 
-      plugin.destroy!();
-      mockCtx.cleanup();
+      teardown();
     }
   });
 
   it("keeps native thumb drag unchanged from base (shiftBy anchors above-viewport rows and onIdle flushes deferred height)", () => {
-    const { mockCtx, plugin, triggerMeasurement, published, shifts } = setupDrag();
+    const { mockCtx, plugin, triggerMeasurement, published, shifts, teardown } = setupDrag();
     const state = mockCtx.engineState;
     mockCtx.dom.content.style.height = "1000px";
     state.scrollDirection = 1;
@@ -1673,12 +1675,34 @@ describe("autosize — custom & native thumb drag (#596)", () => {
     plugin.hooks!.onIdle!();
     expect(published).toEqual([1200]);
 
-    plugin.destroy!();
-    mockCtx.cleanup();
+    teardown();
+  });
+
+  it("anchors a row above the viewport during a custom thumb drag (fails if shiftBy is skipped)", () => {
+    const { mockCtx, plugin, triggerMeasurement, shifts, track, teardown } = setupDrag();
+    const state = mockCtx.engineState;
+    state.scrollDirection = 1;
+    state.scrollPosition = 150; // firstVisible = 3
+    state.totalItems = 20;
+    state.prevRangeEnd = 8;
+    state.visibleCount = 1;
+    state.visibleIndices[0] = 2;
+
+    const el = addElement(mockCtx.dom.content, 2);
+    plugin.hooks!.onCommit!(state);
+
+    track.classList.add("vlist-scrollbar--dragging");
+    shifts.length = 0;
+    triggerMeasurement(el, 120); // +70 px above the viewport
+
+    expect(shifts).toEqual([70]);
+    expect(mockCtx.engineState.scrollPosition).toBe(220);
+
+    teardown();
   });
 
   it("stays at the end when a row above shrinks by the same amount a visible row grows", () => {
-    const { mockCtx, plugin, triggerMeasurement, track } = setupDrag();
+    const { mockCtx, plugin, triggerMeasurement, track, teardown } = setupDrag();
     const state = mockCtx.engineState;
     state.containerSize = 300;
     state.scrollDirection = 1;
@@ -1700,8 +1724,6 @@ describe("autosize — custom & native thumb drag (#596)", () => {
 
     expect(mockCtx.engineState.scrollPosition).toBe(700);
 
-    for (const h of mockCtx.destroyHandlers) h();
-    plugin.destroy!();
-    mockCtx.cleanup();
+    teardown();
   });
 });
