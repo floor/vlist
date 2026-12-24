@@ -266,9 +266,8 @@ export const createScrollbar = (
   // When the scrollbar lives on root, offset its top to align with the viewport.
   // Uses the CSS variable for padding so runtime updates via CSS take effect
   // without rebuilding the scrollbar.
-  const startPadVar = isX
-    ? "--vlist-custom-scrollbar-padding-left"
-    : "--vlist-custom-scrollbar-padding-top";
+  const cssVar = "--vlist-custom-scrollbar-";
+  const startPadVar = cssVar + (isX ? "padding-left" : "padding-top");
   const syncTrackOffset = (): void => {
     if (attachTo === viewport) return;
     const offset = viewport.offsetTop;
@@ -283,7 +282,7 @@ export const createScrollbar = (
   // =============================================================================
 
   const padSides = ["top", "right", "bottom", "left"] as const;
-  const setStyle = (name: string, value: string): void => attachTo.style.setProperty(`--vlist-custom-scrollbar-${name}`, value);
+  const setStyle = (name: string, value: string): void => attachTo.style.setProperty(cssVar + name, value);
 
   const setupDOM = (): void => {
     track.className = `${classPrefix}-scrollbar`;
@@ -304,7 +303,7 @@ export const createScrollbar = (
     }
 
     if (config.minThumbSize !== undefined) {
-      track.style.setProperty("--vlist-custom-scrollbar-min-thumb-size", `${minThumbSize}px`);
+      track.style.setProperty(cssVar + "min-thumb-size", `${minThumbSize}px`);
     }
 
     track.appendChild(thumb);
@@ -662,7 +661,7 @@ export const createScrollbar = (
   };
 
   const styleNames = ['width', 'radius', 'thumb-color', 'track-color'];
-  const originalStyles = styleNames.map(name => attachTo.style.getPropertyValue(`--vlist-custom-scrollbar-${name}`));
+  const originalStyles = styleNames.map(name => attachTo.style.getPropertyValue(cssVar + name));
   const authoredSizing = originalStyles.slice(0, 2);
   let appliedSizing: string[] = [];
   const refresh = (): void => {
@@ -670,7 +669,7 @@ export const createScrollbar = (
     // standalone component's style source is the element we write to.
     for (let i = 0; i < 2; i++) {
       const name = styleNames[i]!;
-      const inline = attachTo.style.getPropertyValue(`--vlist-custom-scrollbar-${name}`);
+      const inline = attachTo.style.getPropertyValue(cssVar + name);
       if (inline !== appliedSizing[i]) authoredSizing[i] = inline;
       setStyle(name, authoredSizing[i]!);
     }
@@ -680,9 +679,9 @@ export const createScrollbar = (
     enabled = config.enabled !== false && width !== 'none';
     const values = [
       typeof config.width === 'number' ? `${config.width}px` :
-        css.getPropertyValue('--vlist-custom-scrollbar-width').trim() || (width === 'thin' || !classic ? '6px' : '14px'),
+        css.getPropertyValue(cssVar + 'width').trim() || (width === 'thin' || !classic ? '6px' : '14px'),
       typeof config.radius === 'number' ? `${config.radius}px` :
-        css.getPropertyValue('--vlist-custom-scrollbar-radius').trim() || (classic ? '0px' : '4px'),
+        css.getPropertyValue(cssVar + 'radius').trim() || (classic ? '0px' : '4px'),
       config.thumbColor ?? (colors?.length === 2 ? colors[0]! : originalStyles[2]!),
       config.trackColor ?? (colors?.length === 2 ? colors[1]! : originalStyles[3]!)];
     for (let i = 0; i < styleNames.length; i++) setStyle(styleNames[i]!, values[i]!);
