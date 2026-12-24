@@ -136,13 +136,10 @@ export function scrollbar<T extends VListItem = VListItem>(
 
     hooks: {
       onAfterScroll(scrollPosition: number): void {
+        const before = engineState.scrollPosition;
         syncBounds();
-        sb?.updatePosition(scrollPosition);
+        sb?.updatePosition(engineState.scrollPosition !== before ? engineState.scrollPosition : scrollPosition);
         sb?.show();
-      },
-
-      onCommit(): void {
-        syncBounds();
       },
 
       onResize(): void {

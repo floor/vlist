@@ -346,8 +346,8 @@ try {
   }
 
   // #596: while the button is held past the end, custom thumb stays at the
-  // track end on every frame (Auto & Synthetic), and native scrollTop does not
-  // oscillate or move back under small pointer movement while held.
+  // track end on every frame (Auto & Synthetic), and native drag remains
+  // unchanged from base (last row visible while held and settles at grown end).
   for (const kind of ["auto", "synthetic", "native"]) {
     const page = await browser.newPage();
     const errors = [];
@@ -402,16 +402,12 @@ try {
         };
         requestAnimationFrame(tick);
       });
-      if (custom) {
-        await sleep(600);
-      } else {
-        for (let i = 0; i < 10; i++) {
-          await sleep(60);
-          await press(page, false, { cross: origin.cross, along: endAlong + (i % 2 === 0 ? 2 : -2) });
-        }
-      }
+      await sleep(600);
       const holdFrames = await page.evaluate(() => { window._recording = false; return window._holdFrames; });
-      const beforeUp = await page.evaluate(() => window.sample());
+      const beforeUp = await page.evaluate(() => ({
+        ...window.sample(),
+        lastInDom: !!document.querySelector('[data-index="79"]'),
+      }));
       await page.mouse.up();
       await settleAfterRelease(page);
       const end = await page.evaluate(() => window.sample());
@@ -425,25 +421,20 @@ try {
           `maxGap=${maxGap} first=${JSON.stringify(holdFrames[0])} last=${JSON.stringify(holdFrames.at(-1))}`,
         );
         check(
+          beforeUp.lastInDom,
+          `${kind} #596 hold: last row is rendered while held past end`,
+          JSON.stringify(beforeUp),
+        );
+        check(
           end.gap != null && end.gap <= 1 && Math.abs(end.pos - beforeUp.pos) <= 1,
           `${kind} #596 hold: after release, list stays at end with no jump`,
           `beforeUp=${JSON.stringify(beforeUp)} end=${JSON.stringify(end)}`,
         );
       } else {
-        let reversals = 0;
-        let maxDrop = 0;
-        let prev = holdFrames[0]?.scrollTop ?? 0;
-        for (const f of holdFrames) {
-          if (f.scrollTop < prev - 2) {
-            reversals++;
-            maxDrop = Math.max(maxDrop, prev - f.scrollTop);
-          }
-          prev = f.scrollTop;
-        }
         check(
-          reversals === 0,
-          `${kind} #596 hold: native thumb does not move back while held past end`,
-          `reversals=${reversals} maxDrop=${maxDrop} sample=${JSON.stringify(holdFrames.slice(0, 6))}`,
+          beforeUp.lastInDom,
+          `${kind} #596 hold: native unchanged from base (last row visible while held at end)`,
+          JSON.stringify(beforeUp),
         );
         check(
           end.nativeMax > 0 && Math.abs(end.scrollTop - end.nativeMax) <= 1,

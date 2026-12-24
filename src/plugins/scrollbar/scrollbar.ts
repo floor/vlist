@@ -271,15 +271,18 @@ export const createScrollbar = (
   const syncTrackOffset = (): void => {
     if (attachTo === viewport) return;
     const offset = viewport.offsetTop;
-    track.style[isX ? "left" : "top"] = offset
+    track.style[rectStart] = offset
       ? `calc(var(${startPadVar}) + ${offset}px)`
       : `var(${startPadVar})`;
-    hoverZone.style[isX ? "left" : "top"] = `${offset}px`;
+    hoverZone.style[rectStart] = `${offset}px`;
   };
 
   // =============================================================================
   // DOM Setup
   // =============================================================================
+
+  const padSides = ["top", "right", "bottom", "left"] as const;
+  const setStyle = (name: string, value: string): void => attachTo.style.setProperty(`--vlist-custom-scrollbar-${name}`, value);
 
   const setupDOM = (): void => {
     track.className = `${classPrefix}-scrollbar`;
@@ -296,10 +299,7 @@ export const createScrollbar = (
     }
 
     if (config.padding !== undefined) {
-      attachTo.style.setProperty("--vlist-custom-scrollbar-padding-top",    `${pad.top}px`);
-      attachTo.style.setProperty("--vlist-custom-scrollbar-padding-right",  `${pad.right}px`);
-      attachTo.style.setProperty("--vlist-custom-scrollbar-padding-bottom", `${pad.bottom}px`);
-      attachTo.style.setProperty("--vlist-custom-scrollbar-padding-left",   `${pad.left}px`);
+      for (const side of padSides) setStyle(`padding-${side}`, `${pad[side]}px`);
     }
 
     if (config.minThumbSize !== undefined) {
@@ -323,9 +323,7 @@ export const createScrollbar = (
 
     // When attached to root instead of viewport, offset track/hover to match
     // the viewport's position (e.g. below a sticky header).
-    if (attachTo !== viewport) {
-      syncTrackOffset();
-    }
+    syncTrackOffset();
   };
 
   // =============================================================================
@@ -381,6 +379,12 @@ export const createScrollbar = (
   // Size & Position Calculations
   // =============================================================================
 
+  const hideTrack = (): void => {
+    track.style.display = "none";
+    track.classList.remove(`${classPrefix}-scrollbar--visible`);
+    visible = false;
+  };
+
   const updateBounds = (
     newTotalSize: number,
     newContainerSize: number,
@@ -388,7 +392,7 @@ export const createScrollbar = (
     totalSize = newTotalSize;
     containerSize = newContainerSize;
     if (nativeBar) {
-      track.style.display = "none";
+      hideTrack();
       hoverZone.style.display = "none";
       viewport.classList.remove(`${classPrefix}-viewport--gutter`);
       return;
@@ -397,10 +401,9 @@ export const createScrollbar = (
 
     // Check if scrollbar is needed
     if (!enabled || totalSize <= containerSize) {
+      handlePointerEnd();
       updatePosition(currentScrollPosition);
-      track.style.display = "none";
-      track.classList.remove(`${classPrefix}-scrollbar--visible`);
-      visible = false;
+      hideTrack();
       return;
     }
     track.style.display = "";
@@ -416,8 +419,9 @@ export const createScrollbar = (
     // Calculate max thumb travel distance
     maxThumbTravel = trackLength - thumbSize;
 
-    // While dragging, keep the thumb under the held pointer as bounds change.
-    if (isDragging) applyDragPosition();
+    // While held at or past the end, follow growth to the new end; mid-list,
+    // leave scroll position to autosize anchoring until the next pointer move.
+    if (isDragging && dragPointerPos - dragOffset >= maxThumbTravel) applyDragPosition();
     else updatePosition(currentScrollPosition);
 
     if (!autoHide) {
@@ -537,15 +541,14 @@ export const createScrollbar = (
     repeatLastTime = timestamp;
 
     // Speed in px/ms, capped so one frame never overshoots more than containerSize
-    const delta = Math.min((PAGE_SCROLL_SPEED_PPS * containerSize * dt) / 1000, containerSize);
-    if (!stepPageScroll(delta)) return;
+    if (dt > 0 && !stepPageScroll(Math.min((PAGE_SCROLL_SPEED_PPS * containerSize * dt) / 1000, containerSize))) return;
     // Keep scrollbar visible without creating a new hide timer every frame
     clearHideTimeout();
     repeatRafId = requestAnimationFrame(tickContinuousScroll);
   };
 
   const handlePointerEnd = (event?: PointerEvent): void => {
-    if (event && event.pointerId !== pointerId) return;
+    if (pointerId === null || (event && event.pointerId !== pointerId)) return;
     const id = pointerId, target = captureTarget;
     pointerId = null; captureTarget = null;
     isDragging = false;
@@ -560,10 +563,13 @@ export const createScrollbar = (
     if (syncingDrag || maxThumbTravel <= 0 || maxScroll <= 0) return;
     const position = Math.max(0, Math.min(dragPointerPos - dragOffset, maxThumbTravel)) / maxThumbTravel * maxScroll;
     syncingDrag = true;
-    // Immediate visual response even if the consumer's scroll event is deferred.
-    updatePosition(position);
-    onScroll(position);
-    syncingDrag = false;
+    try {
+      // Immediate visual response even if the consumer's scroll event is deferred.
+      updatePosition(position);
+      onScroll(position);
+    } finally {
+      syncingDrag = false;
+    }
   };
 
   const handlePointerDown = (event: PointerEvent): void => {
@@ -639,7 +645,6 @@ export const createScrollbar = (
   };
 
   const styleNames = ['width', 'radius', 'thumb-color', 'track-color'];
-  const setStyle = (name: string, value: string): void => attachTo.style.setProperty(`--vlist-custom-scrollbar-${name}`, value);
   const originalStyles = styleNames.map(name => attachTo.style.getPropertyValue(`--vlist-custom-scrollbar-${name}`));
   const authoredSizing = originalStyles.slice(0, 2);
   let appliedSizing: string[] = [];
@@ -688,10 +693,7 @@ export const createScrollbar = (
     hoverZone.remove();
 
     // Remove inline CSS variable overrides
-    attachTo.style.removeProperty("--vlist-custom-scrollbar-padding-top");
-    attachTo.style.removeProperty("--vlist-custom-scrollbar-padding-right");
-    attachTo.style.removeProperty("--vlist-custom-scrollbar-padding-bottom");
-    attachTo.style.removeProperty("--vlist-custom-scrollbar-padding-left");
+    for (const side of padSides) setStyle(`padding-${side}`, "");
 
     // Remove DOM elements
     track.remove();
@@ -738,11 +740,8 @@ export const createScrollbar = (
     if (nativeBar === on) return;
     nativeBar = on;
     if (on) {
-      track.style.display = "none";
-      hoverZone.style.display = "none";
-      track.classList.remove(`${classPrefix}-scrollbar--visible`);
-      viewport.classList.remove(`${classPrefix}-viewport--gutter`);
-      visible = false;
+      handlePointerEnd();
+      updateBounds(totalSize, containerSize);
       return;
     }
     hoverZone.style.display = enabled ? "" : "none";

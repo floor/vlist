@@ -1894,7 +1894,7 @@ describe("createScrollbar", () => {
       expect(onScrollMock).not.toHaveBeenCalled();
     }));
 
-    it.serial("keeps thumb under pointer mid-track when totalSize doubles during drag", () => withFakeTimers(() => {
+    it.serial("preserves scroll position when bounds grow mid-track while pointer is still, then maps next move from track position", () => withFakeTimers(() => {
       scrollbar = createScrollbar(viewport, onScrollMock, { autoHide: false, minThumbSize: 20 });
       scrollbar.updateBounds(10000, 400); // maxScroll = 9600, maxThumbTravel = 376
       scrollbar.updatePosition(4800); // 50% -> thumb at 188px
@@ -1910,15 +1910,97 @@ describe("createScrollbar", () => {
       thumb.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, pointerType: "mouse", clientY: 198, bubbles: true }));
       scrollbar.updateBounds(20000, 400); // new maxScroll = 19600
 
-      // Thumb must remain at 188px (within 1px), NOT jump back to 94px
-      expect(Math.abs(parseTranslateY(thumb) - 188)).toBeLessThanOrEqual(1);
-      expect(onScrollMock).toHaveBeenLastCalledWith(9800);
+      // Mid-list with pointer still: do not fight autosize anchoring (no onScroll)
+      expect(onScrollMock).not.toHaveBeenCalled();
 
-      // Moving pointer by +10px moves thumb to 198px (not computed from stale 4800px offset)
+      // Next pointermove (+10px) puts thumb directly under the pointer (198px),
+      // not computed from the stale 4800px scroll offset
       dispatchCaptured(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientY: 208, bubbles: true }));
       expect(Math.abs(parseTranslateY(thumb) - 198)).toBeLessThanOrEqual(1);
 
       dispatchCaptured(new PointerEvent("pointerup", { pointerId: 1, pointerType: "mouse", bubbles: true }));
+    }));
+
+    it.serial("recovers drag state if onScroll throws during pointermove (syncingDrag try/finally)", () => withFakeTimers(() => {
+      let calls = 0;
+      const throwingScroll = mock(() => {
+        calls++;
+        if (calls === 1) throw new Error("boom");
+      });
+      scrollbar = createScrollbar(viewport, throwingScroll, { autoHide: false, minThumbSize: 20 });
+      scrollbar.updateBounds(10000, 400);
+
+      const thumb = viewport.querySelector(".vlist-scrollbar__thumb") as HTMLElement;
+      thumb.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, pointerType: "mouse", clientY: 10, bubbles: true }));
+
+      dispatchCaptured(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientY: 50, bubbles: true }));
+      expect(calls).toBe(1);
+
+      // Subsequent pointermove must still invoke onScroll
+      dispatchCaptured(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientY: 100, bubbles: true }));
+      expect(calls).toBe(2);
+
+      dispatchCaptured(new PointerEvent("pointerup", { pointerId: 1, pointerType: "mouse", bubbles: true }));
+    }));
+
+    it.serial("ends drag cleanly when list shrinks to non-scrolling or switches to native bar mid-drag", () => withFakeTimers(() => {
+      scrollbar = createScrollbar(viewport, onScrollMock, { autoHide: false, minThumbSize: 20 });
+      scrollbar.updateBounds(10000, 400);
+
+      const track = viewport.querySelector(".vlist-scrollbar") as HTMLElement;
+      const thumb = viewport.querySelector(".vlist-scrollbar__thumb") as HTMLElement;
+
+      // 1. Shrink to non-scrolling mid-drag
+      thumb.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, pointerType: "mouse", clientY: 10, bubbles: true }));
+      expect(track.classList.contains("vlist-scrollbar--dragging")).toBe(true);
+      scrollbar.updateBounds(300, 400);
+      expect(track.classList.contains("vlist-scrollbar--dragging")).toBe(false);
+
+      // Growing back must allow a fresh drag without jumping from the ended drag
+      onScrollMock.mockClear();
+      scrollbar.updateBounds(10000, 400);
+      expect(onScrollMock).not.toHaveBeenCalled();
+      thumb.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 2, pointerType: "mouse", clientY: 10, bubbles: true }));
+      expect(track.classList.contains("vlist-scrollbar--dragging")).toBe(true);
+
+      // 2. Switching to native bar mid-drag must also end the drag
+      scrollbar.useNativeBar(true);
+      expect(track.classList.contains("vlist-scrollbar--dragging")).toBe(false);
+    }));
+
+    it.serial("does not stop continuous page scroll on duplicate rAF timestamps", () => withFakeTimers((fakeTimers) => {
+      const rafCallbacks: FrameRequestCallback[] = [];
+      const savedRAF = global.requestAnimationFrame;
+      global.requestAnimationFrame = ((cb: FrameRequestCallback) => {
+        rafCallbacks.push(cb);
+        return rafCallbacks.length;
+      }) as typeof global.requestAnimationFrame;
+      try {
+        scrollbar = createScrollbar(viewport, onScrollMock, { autoHide: false, clickBehavior: "scroll" });
+        scrollbar.updateBounds(10000, 400);
+        const track = viewport.querySelector(".vlist-scrollbar") as HTMLElement;
+        track.getBoundingClientRect = () => ({
+          top: 0, left: 0, right: 8, bottom: 396,
+          width: 8, height: 396, x: 0, y: 0, toJSON: () => ({}),
+        });
+
+        track.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, pointerType: "mouse", clientY: 350, bubbles: true }));
+        expect(onScrollMock).toHaveBeenCalledTimes(1);
+
+        // Advance past initial repeat delay to schedule first rAF
+        fakeTimers.tick(400);
+        expect(rafCallbacks.length).toBe(1);
+        rafCallbacks.shift()!(100); // baseline timestamp = 100
+        expect(rafCallbacks.length).toBe(1);
+        rafCallbacks.shift()!(100); // duplicate timestamp (dt === 0) must keep repeating
+        expect(rafCallbacks.length).toBe(1);
+        rafCallbacks.shift()!(150); // dt = 50ms advances scroll
+        expect(onScrollMock.mock.calls.length).toBeGreaterThan(1);
+
+        dispatchCaptured(new PointerEvent("pointerup", { pointerId: 1, pointerType: "mouse", bubbles: true }));
+      } finally {
+        global.requestAnimationFrame = savedRAF;
+      }
     }));
   });
 });

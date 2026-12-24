@@ -463,41 +463,39 @@ export function autosize<T extends VListItem = VListItem>(
         const shouldPin = pinnedToEnd && !animatingToEnd;
         const customThumb = customThumbHeld();
         // A native thumb drag maps each pointer step through the current
-        // content height; publishing a new height or writing scrollTop while
-        // the native thumb is held rebases the browser's drag and makes the
-        // thumb jump back. Defer both until release. A custom thumb drag maps
-        // directly to the size cache, so publish immediately so native scrollTop
-        // in auto mode is not clamped short of the grown range.
-        const publishSize = !nativeThumb
-          && (shouldPin || atEnd || nearEnd || animatingToEnd || !isScrolling || customThumb);
+        // content height. Publishing a new height while that drag is in
+        // progress grows the range under the pointer and the thumb lags it.
+        // The shift still runs, so a row above the viewport does not move
+        // the visible item; the height settles in onIdle. A smooth jump to
+        // the end is the exception: the browser clamps its target to the
+        // current height, and deferring the write leaves the jump short.
+        // A custom thumb drag maps to the size cache, so publish immediately
+        // so auto-mode native scrollTop is not clamped short of the grown range.
+        const publishSize = shouldPin || atEnd || nearEnd || animatingToEnd || !isScrolling || customThumb;
 
         if (pendingScrollDelta) {
-          if (nativeThumb || customThumb) {
-            pendingScrollDelta = 0;
+          // The corrected position may exceed the previous native limit.
+          // Publish the whole height when this frame is allowed to. While a
+          // scroll is in progress, publish only the pixels the shift needs,
+          // so a native thumb does not take on the full measured range and
+          // the anchor is not clamped back by the old height.
+          if (publishSize) {
+            updateContentSize();
           } else {
-            // The corrected position may exceed the previous native limit.
-            // Publish the whole height when this frame is allowed to. While a
-            // scroll is in progress, publish only the pixels the shift needs,
-            // so a native thumb does not take on the full measured range and
-            // the anchor is not clamped back by the old height.
-            if (publishSize) {
-              updateContentSize();
-            } else {
-              const raw = storedCtx!.dom.content.style[sizeProp];
-              // A percentage is the synthetic stage. parseFloat("100%") is 100,
-              // and writing pixels there builds a native range. A native list,
-              // including page(), publishes a px height.
-              if (raw.endsWith("px")) {
-                const published = parseFloat(raw);
-                const needed = scroll.getPixelEquivalent() + pendingScrollDelta + engineState.containerSize;
-                if (!(published >= needed)) {
-                  storedCtx!.dom.content.style[sizeProp] = Math.min(needed, MAX_VIRTUAL_SIZE) + "px";
-                }
+            const raw = storedCtx!.dom.content.style[sizeProp];
+            // A percentage is the synthetic stage. parseFloat("100%") is 100,
+            // and writing pixels there builds a native range. A native list,
+            // including page(), publishes a px height.
+            if (raw.endsWith("px")) {
+              const published = parseFloat(raw);
+              const needed = scroll.getPixelEquivalent() + pendingScrollDelta + engineState.containerSize;
+              if (!(published >= needed)) {
+                storedCtx!.dom.content.style[sizeProp] = Math.min(needed, MAX_VIRTUAL_SIZE) + "px";
               }
             }
-            ctx.scroll.shiftBy(pendingScrollDelta);
-            pendingScrollDelta = 0;
           }
+          ctx.scroll.shiftBy(pendingScrollDelta);
+          pendingScrollDelta = 0;
         }
 
         if (publishSize) {
@@ -559,10 +557,17 @@ export function autosize<T extends VListItem = VListItem>(
       viewport.addEventListener("touchstart", unpinOnUserScroll, { passive: true });
       const onPointerDown = (event: PointerEvent): void => {
         if (event.button !== 0) return;
+        const target = event.target as Node | null;
+        if (tracks && target) {
+          for (let i = 0; i < tracks.length; i++) {
+            if (tracks[i]!.contains(target)) { pinnedToEnd = false; return; }
+          }
+        }
         const el = ctx.dom.root.classList.contains(pageClass) ? document.documentElement : viewport;
-        if (event.target !== el) return;
+        if (target !== el) return;
         const outside = isX ? event.offsetY >= el.clientHeight : event.offsetX >= el.clientWidth;
         if (!outside) return;
+        pinnedToEnd = false;
         nativeThumb = true;
         dragAnchor = -1;
       };
@@ -571,21 +576,11 @@ export function autosize<T extends VListItem = VListItem>(
       // release decides the anchor: on the end, it arms; anywhere else, the
       // drag let go, whatever an earlier idle recorded.
       const onPointerUp = (): void => {
-        const wasNative = nativeThumb;
         if (thumbHeld()) {
           const pos = scroll.getPixelEquivalent();
           dragAnchor = atDragEnd(pos) ? pos : -1;
         }
         nativeThumb = false;
-        if (wasNative) {
-          if (pendingContentSizeUpdate) {
-            updateContentSize();
-            pendingContentSizeUpdate = false;
-          }
-          if (dragAnchor >= 0) {
-            snapToEnd();
-          }
-        }
       };
       document.addEventListener("pointerdown", onPointerDown, true);
       document.addEventListener("pointerup", onPointerUp, true);
@@ -676,7 +671,6 @@ export function autosize<T extends VListItem = VListItem>(
         const atEnd = isAtEnd();
         const down = thumbHeld();
         if (down && (dragAnchor < 0 ? atDragEnd(pos) : atEnd)) dragAnchor = pos;
-        if (down) return;
         if (pendingContentSizeUpdate) {
           updateContentSize();
           pendingContentSizeUpdate = false;
@@ -687,7 +681,7 @@ export function autosize<T extends VListItem = VListItem>(
           dragAnchor = -1;
           return;
         }
-        dragAnchor = -1;
+        if (!down) dragAnchor = -1;
         snapToEnd();
       },
     },
