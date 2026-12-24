@@ -15,6 +15,10 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 - `ItemTemplate` now accepts any DOM `Node` (`string | Node`, widened from `string | HTMLElement`), so templates can return a `DocumentFragment` or `Text` node in addition to an HTML string or `HTMLElement`.
 
+### Fixed
+
+- **scrollbar, autosize**: Custom scrollbar thumb drag with `autosize()` stays under the pointer near the end of the list in Auto and Synthetic modes, including when growth shrinks the thumb, and a row above the viewport still anchors during a mid-list custom drag (#596).
+
 ## [3.12.0] - 2026-12-16
 
 Disabled items and accessibility: `selection()` and `a11y()` take an `isDisabled` predicate that keeps disabled rows out of selection and off the active option; focus recovers when a focused row is removed without stealing focus back if the user moves elsewhere (including inside open shadow roots), and `aria-activedescendant` clears while the active row is scrolled out of the rendered range and restores when it returns. Every list instance now gets its own row DOM IDs, and exit and drag clones are inert and id-free.
