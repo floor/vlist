@@ -45,7 +45,7 @@ describe("size gate", () => {
       a11y: kb(12.825),
       selection: kb(14.586),
       data: kb(15.45),
-      scrollbar: kb(13.53),
+      scrollbar: kb(13.733),
       sortable: kb(14.26),
       groups: kb(16.324),
       page: kb(11.664),

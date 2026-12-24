@@ -39,10 +39,21 @@ export function scrollbar<T extends VListItem = VListItem>(
 ): VListPlugin<T, ScrollbarMethods> {
   let sb: Scrollbar | null = null;
   let engineState: EngineState;
+  let getScroll = (): number => 0;
   let mainAxisPadding = 0;
   let lastBoundsTotal = 0;
   let lastBoundsContainer = 0;
   let syncNativeBar = (): void => {};
+
+  const syncBounds = (): void => {
+    const total = engineState.totalSize + mainAxisPadding;
+    const container = engineState.containerSize;
+    if (total !== lastBoundsTotal || container !== lastBoundsContainer) {
+      lastBoundsTotal = total;
+      lastBoundsContainer = container;
+      sb?.updateBounds(total, container);
+    }
+  };
 
   return {
     name: "scrollbar",
@@ -54,6 +65,7 @@ export function scrollbar<T extends VListItem = VListItem>(
       const isX = resolvedConfig.axis.primary === "x";
 
       engineState = ctx.getState();
+      getScroll = ctx.scroll.getPixelEquivalent;
       mainAxisPadding = resolvedConfig.mainAxisPadding;
 
       // Route through ctx.scroll.to so the position reaches a logical handler's
@@ -126,24 +138,17 @@ export function scrollbar<T extends VListItem = VListItem>(
 
     hooks: {
       onAfterScroll(scrollPosition: number): void {
-        const total = engineState.totalSize + mainAxisPadding;
-        const container = engineState.containerSize;
-        if (total !== lastBoundsTotal || container !== lastBoundsContainer) {
-          lastBoundsTotal = total;
-          lastBoundsContainer = container;
-          sb?.updateBounds(total, container);
-        }
-        sb?.updatePosition(scrollPosition);
+        const before = getScroll();
+        syncBounds();
+        const after = getScroll();
+        sb?.updatePosition(after !== before ? after : scrollPosition);
         sb?.show();
       },
 
       onResize(): void {
         syncNativeBar();
-        const total = engineState.totalSize + mainAxisPadding;
-        const container = engineState.containerSize;
-        lastBoundsTotal = total;
-        lastBoundsContainer = container;
-        sb?.updateBounds(total, container);
+        lastBoundsTotal = -1;
+        syncBounds();
       },
     },
 

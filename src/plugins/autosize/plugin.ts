@@ -283,8 +283,7 @@ export function autosize<T extends VListItem = VListItem>(
   // The synthetic thumb sets its dragging class. The native thumb is a pointer
   // held on the scroller, outside the client area (the gutter). Page mode
   // scrolls the document, so that gutter is on the document element.
-  function thumbHeld(): boolean {
-    if (nativeThumb) return true;
+  function customThumbHeld(): boolean {
     const bars = tracks;
     if (!bars) return false;
     for (let i = 0; i < bars.length; i++) {
@@ -293,6 +292,10 @@ export function autosize<T extends VListItem = VListItem>(
       if (el.classList.contains(dragClass)) return true;
     }
     return false;
+  }
+
+  function thumbHeld(): boolean {
+    return nativeThumb || customThumbHeld();
   }
 
   function snapToEnd(): void {
@@ -458,6 +461,7 @@ export function autosize<T extends VListItem = VListItem>(
         const nearEnd = engineState.totalItems > 0
           && engineState.prevRangeEnd >= engineState.totalItems - 1;
         const shouldPin = pinnedToEnd && !animatingToEnd;
+        const customThumb = customThumbHeld();
         // A native thumb drag maps each pointer step through the current
         // content height. Publishing a new height while that drag is in
         // progress grows the range under the pointer and the thumb lags it.
@@ -465,30 +469,37 @@ export function autosize<T extends VListItem = VListItem>(
         // the visible item; the height settles in onIdle. A smooth jump to
         // the end is the exception: the browser clamps its target to the
         // current height, and deferring the write leaves the jump short.
-        const publishSize = shouldPin || atEnd || nearEnd || animatingToEnd || !isScrolling;
+        // A custom thumb drag maps to the size cache, so publish immediately
+        // so auto-mode native scrollTop is not clamped short of the grown range.
+        const publishSize = shouldPin || atEnd || nearEnd || animatingToEnd || !isScrolling || customThumb;
 
         if (pendingScrollDelta) {
-          // The corrected position may exceed the previous native limit.
-          // Publish the whole height when this frame is allowed to. While a
-          // scroll is in progress, publish only the pixels the shift needs,
-          // so a native thumb does not take on the full measured range and
-          // the anchor is not clamped back by the old height.
-          if (publishSize) {
-            updateContentSize();
-          } else {
-            const raw = storedCtx!.dom.content.style[sizeProp];
-            // A percentage is the synthetic stage. parseFloat("100%") is 100,
-            // and writing pixels there builds a native range. A native list,
-            // including page(), publishes a px height.
-            if (raw.endsWith("px")) {
-              const published = parseFloat(raw);
-              const needed = scroll.getPixelEquivalent() + pendingScrollDelta + engineState.containerSize;
-              if (!(published >= needed)) {
-                storedCtx!.dom.content.style[sizeProp] = Math.min(needed, MAX_VIRTUAL_SIZE) + "px";
+          // Held at the end on a custom thumb: a compensating shrink above
+          // and grow inside leaves the total unchanged, and shifting would
+          // walk the list off the end with nothing to put it back.
+          if (!(customThumb && atEnd)) {
+            // The corrected position may exceed the previous native limit.
+            // Publish the whole height when this frame is allowed to. While a
+            // scroll is in progress, publish only the pixels the shift needs,
+            // so a native thumb does not take on the full measured range and
+            // the anchor is not clamped back by the old height.
+            if (publishSize) {
+              updateContentSize();
+            } else {
+              const raw = storedCtx!.dom.content.style[sizeProp];
+              // A percentage is the synthetic stage. parseFloat("100%") is 100,
+              // and writing pixels there builds a native range. A native list,
+              // including page(), publishes a px height.
+              if (raw.endsWith("px")) {
+                const published = parseFloat(raw);
+                const needed = scroll.getPixelEquivalent() + pendingScrollDelta + engineState.containerSize;
+                if (!(published >= needed)) {
+                  storedCtx!.dom.content.style[sizeProp] = Math.min(needed, MAX_VIRTUAL_SIZE) + "px";
+                }
               }
             }
+            ctx.scroll.shiftBy(pendingScrollDelta);
           }
-          ctx.scroll.shiftBy(pendingScrollDelta);
           pendingScrollDelta = 0;
         }
 
@@ -496,7 +507,7 @@ export function autosize<T extends VListItem = VListItem>(
           updateContentSize();
           pendingContentSizeUpdate = false;
 
-          if (shouldPin || atEnd) {
+          if (shouldPin || (atEnd && !customThumb)) {
             snapToEnd();
           }
         } else {
@@ -551,10 +562,17 @@ export function autosize<T extends VListItem = VListItem>(
       viewport.addEventListener("touchstart", unpinOnUserScroll, { passive: true });
       const onPointerDown = (event: PointerEvent): void => {
         if (event.button !== 0) return;
+        const target = event.target as Node | null;
+        if (tracks && target) {
+          for (let i = 0; i < tracks.length; i++) {
+            if (tracks[i]!.contains(target)) { pinnedToEnd = false; return; }
+          }
+        }
         const el = ctx.dom.root.classList.contains(pageClass) ? document.documentElement : viewport;
-        if (event.target !== el) return;
+        if (target !== el) return;
         const outside = isX ? event.offsetY >= el.clientHeight : event.offsetX >= el.clientWidth;
         if (!outside) return;
+        pinnedToEnd = false;
         nativeThumb = true;
         dragAnchor = -1;
       };

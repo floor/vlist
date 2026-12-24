@@ -1480,3 +1480,250 @@ describe("autosize — reinstalled on a new list before the old one is destroyed
     newCtx.cleanup();
   });
 });
+
+describe("autosize — custom & native thumb drag (#596)", () => {
+  const createControllableRO = () => {
+    let roCallback: ResizeObserverCallback | null = null;
+    class ControllableRO {
+      constructor(cb: ResizeObserverCallback) { roCallback = cb; }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    const triggerMeasurement = (el: HTMLElement, size: number): void => {
+      roCallback!(
+        [{
+          target: el,
+          contentRect: { width: size, height: size, top: 0, left: 0, bottom: size, right: size, x: 0, y: 0, toJSON: () => ({}) } as DOMRectReadOnly,
+          borderBoxSize: [{ blockSize: size, inlineSize: size } as ResizeObserverSize],
+          contentBoxSize: [{ blockSize: size, inlineSize: size } as ResizeObserverSize],
+          devicePixelContentBoxSize: [],
+        } as ResizeObserverEntry],
+        null as unknown as ResizeObserver,
+      );
+    };
+    (global as any).ResizeObserver = ControllableRO;
+    return { triggerMeasurement };
+  };
+
+  const addElement = (content: HTMLElement, index: number): HTMLElement => {
+    const el = document.createElement("div");
+    el.setAttribute("data-index", String(index));
+    content.appendChild(el);
+    return el;
+  };
+
+  const setupDrag = () => {
+    const { triggerMeasurement } = createControllableRO();
+    const mockCtx = createPluginMockContext(createTestItems(20), {
+      itemSize: 50,
+      containerHeight: 300,
+    });
+    const published: number[] = [];
+    mockCtx.ctx.render.contentSize = (size: number) => {
+      published.push(size);
+      mockCtx.dom.content.style.height = `${size}px`;
+    };
+    const shifts: number[] = [];
+    mockCtx.ctx.scroll.getPixelEquivalent = () => mockCtx.engineState.scrollPosition;
+    mockCtx.ctx.scroll.shiftBy = (delta: number) => {
+      shifts.push(delta);
+      mockCtx.engineState.scrollPosition += delta;
+    };
+    let scrollToIndex: ((index: number, align: string, behavior?: string) => void) | null = null;
+    mockCtx.ctx.scroll.setToIndexFn = (fn) => { scrollToIndex = fn; };
+
+    const track = document.createElement("div");
+    track.className = "vlist-scrollbar";
+    const thumb = document.createElement("div");
+    thumb.className = "vlist-scrollbar__thumb";
+    track.appendChild(thumb);
+    mockCtx.dom.root.appendChild(track);
+
+    const plugin = autosize<TestItem>();
+    plugin.setup!(mockCtx.ctx);
+    const teardown = (): void => {
+      for (const h of mockCtx.destroyHandlers) h();
+      plugin.destroy!();
+      mockCtx.cleanup();
+    };
+    return { mockCtx, plugin, triggerMeasurement, published, shifts, track, thumb, scrollToIndex: () => scrollToIndex!, teardown };
+  };
+
+  it("publishes content height immediately during a custom thumb drag mid-list (catches dropping || customThumb)", () => {
+    const { mockCtx, plugin, triggerMeasurement, published, track, teardown } = setupDrag();
+    const state = mockCtx.engineState;
+    state.scrollDirection = 1;
+    state.scrollPosition = 150;
+    state.totalItems = 20;
+    state.prevRangeEnd = 8; // not near end
+    state.visibleCount = 1;
+    state.visibleIndices[0] = 5;
+
+    const el = addElement(mockCtx.dom.content, 5);
+    plugin.hooks!.onCommit!(state);
+
+    track.classList.add("vlist-scrollbar--dragging");
+    published.length = 0;
+    triggerMeasurement(el, 120);
+
+    expect(published).toEqual([1070]);
+
+    teardown();
+  });
+
+  it("does not call snapToEnd from ResizeObserver while custom thumb is dragging at end (catches dropping && !customThumb)", () => {
+    const { mockCtx, plugin, triggerMeasurement, published, track, teardown } = setupDrag();
+    const state = mockCtx.engineState;
+    state.containerSize = 300;
+    state.scrollDirection = 1;
+    state.scrollPosition = 700; // at end (1000 - 300)
+    state.totalItems = 20;
+    state.prevRangeEnd = 19;
+    state.visibleCount = 1;
+    state.visibleIndices[0] = 18;
+
+    const el = addElement(mockCtx.dom.content, 18);
+    plugin.hooks!.onCommit!(state);
+
+    // Match real prefix-sum cache: total stays 1000 until refreshSizes/invalidate runs
+    let cachedTotal = 1000;
+    mockCtx.ctx.sizes.cache.getTotalSize = () => cachedTotal;
+    mockCtx.ctx.sizes.cache.invalidate = () => { cachedTotal = 1070; };
+
+    track.classList.add("vlist-scrollbar--dragging");
+    published.length = 0;
+    mockCtx.scrollCalls.length = 0;
+    triggerMeasurement(el, 120);
+
+    expect(published).toEqual([1070]);
+    expect(mockCtx.scrollCalls).toEqual([]);
+
+    teardown();
+  });
+
+  it("clears pinnedToEnd on custom scrollbar pointerdown and native gutter pointerdown", () => {
+    for (const kind of ["custom", "native"] as const) {
+      const { mockCtx, plugin, triggerMeasurement, thumb, scrollToIndex, teardown } = setupDrag();
+      const state = mockCtx.engineState;
+      state.scrollDirection = 0;
+      state.scrollPosition = 150;
+      state.totalItems = 20;
+      state.prevRangeEnd = 8;
+      state.visibleCount = 1;
+      state.visibleIndices[0] = 5;
+
+      const el = addElement(mockCtx.dom.content, 5);
+      plugin.hooks!.onCommit!(state);
+
+      // Arm pinnedToEnd via scrollToIndex(last, "end"), then simulate dragging away to 150
+      scrollToIndex()(19, "end");
+      state.scrollPosition = 150;
+      mockCtx.scrollCalls.length = 0;
+
+      if (kind === "custom") {
+        thumb.dispatchEvent(new PointerEvent("pointerdown", { button: 0, bubbles: true }));
+      } else {
+        Object.defineProperty(mockCtx.dom.viewport, "clientWidth", { value: 300, configurable: true });
+        const ev = new PointerEvent("pointerdown", { button: 0, bubbles: true });
+        Object.defineProperty(ev, "offsetX", { value: 305 });
+        mockCtx.dom.viewport.dispatchEvent(ev);
+      }
+
+      // Now a measurement mid-list must NOT snap back to the end
+      triggerMeasurement(el, 120);
+      expect(mockCtx.scrollCalls).toEqual([]);
+
+      teardown();
+    }
+  });
+
+  it("keeps native thumb drag unchanged from base (shiftBy anchors above-viewport rows and onIdle flushes deferred height)", () => {
+    const { mockCtx, plugin, triggerMeasurement, published, shifts, teardown } = setupDrag();
+    const state = mockCtx.engineState;
+    mockCtx.dom.content.style.height = "1000px";
+    state.scrollDirection = 1;
+    state.scrollPosition = 200; // firstVisible = 4
+    state.totalItems = 20;
+    state.prevRangeEnd = 10;
+    state.visibleCount = 2;
+    state.visibleIndices[0] = 2; // above viewport
+    state.visibleIndices[1] = 5; // inside viewport
+
+    const elAbove = addElement(mockCtx.dom.content, 2);
+    const elInside = addElement(mockCtx.dom.content, 5);
+    plugin.hooks!.onCommit!(state);
+
+    // Hold native thumb (pointerdown on viewport gutter)
+    Object.defineProperty(mockCtx.dom.viewport, "clientWidth", { value: 300, configurable: true });
+    const down = new PointerEvent("pointerdown", { button: 0, bubbles: true });
+    Object.defineProperty(down, "offsetX", { value: 305 });
+    mockCtx.dom.viewport.dispatchEvent(down);
+
+    published.length = 0;
+    shifts.length = 0;
+
+    // Row above viewport grows by +150px: shiftBy must still run (anchoring)
+    triggerMeasurement(elAbove, 200);
+    expect(shifts).toEqual([150]);
+
+    // Row inside viewport grows while scrolling mid-list: deferred until onIdle
+    triggerMeasurement(elInside, 100);
+    expect(published).toEqual([]);
+
+    // Even if pointerup was lost, onIdle still flushes the deferred height (same as base)
+    plugin.hooks!.onIdle!();
+    expect(published).toEqual([1200]);
+
+    teardown();
+  });
+
+  it("anchors a row above the viewport during a custom thumb drag (fails if shiftBy is skipped)", () => {
+    const { mockCtx, plugin, triggerMeasurement, shifts, track, teardown } = setupDrag();
+    const state = mockCtx.engineState;
+    state.scrollDirection = 1;
+    state.scrollPosition = 150; // firstVisible = 3
+    state.totalItems = 20;
+    state.prevRangeEnd = 8;
+    state.visibleCount = 1;
+    state.visibleIndices[0] = 2;
+
+    const el = addElement(mockCtx.dom.content, 2);
+    plugin.hooks!.onCommit!(state);
+
+    track.classList.add("vlist-scrollbar--dragging");
+    shifts.length = 0;
+    triggerMeasurement(el, 120); // +70 px above the viewport
+
+    expect(shifts).toEqual([70]);
+    expect(mockCtx.engineState.scrollPosition).toBe(220);
+
+    teardown();
+  });
+
+  it("stays at the end when a row above shrinks by the same amount a visible row grows", () => {
+    const { mockCtx, plugin, triggerMeasurement, track, teardown } = setupDrag();
+    const state = mockCtx.engineState;
+    state.containerSize = 300;
+    state.scrollDirection = 1;
+    state.scrollPosition = 700; // at end (1000 - 300)
+    state.totalItems = 20;
+    state.prevRangeEnd = 19;
+    state.visibleCount = 2;
+    state.visibleIndices[0] = 10; // above firstVisible (14)
+    state.visibleIndices[1] = 18;
+
+    const elAbove = addElement(mockCtx.dom.content, 10);
+    const elInside = addElement(mockCtx.dom.content, 18);
+    plugin.hooks!.onCommit!(state);
+
+    track.classList.add("vlist-scrollbar--dragging");
+    mockCtx.scrollCalls.length = 0;
+    triggerMeasurement(elAbove, 30); // -20 above the viewport
+    triggerMeasurement(elInside, 70); // +20 inside; total unchanged
+
+    expect(mockCtx.engineState.scrollPosition).toBe(700);
+
+    teardown();
+  });
+});
