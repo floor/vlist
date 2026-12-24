@@ -1676,4 +1676,32 @@ describe("autosize — custom & native thumb drag (#596)", () => {
     plugin.destroy!();
     mockCtx.cleanup();
   });
+
+  it("stays at the end when a row above shrinks by the same amount a visible row grows", () => {
+    const { mockCtx, plugin, triggerMeasurement, track } = setupDrag();
+    const state = mockCtx.engineState;
+    state.containerSize = 300;
+    state.scrollDirection = 1;
+    state.scrollPosition = 700; // at end (1000 - 300)
+    state.totalItems = 20;
+    state.prevRangeEnd = 19;
+    state.visibleCount = 2;
+    state.visibleIndices[0] = 10; // above firstVisible (14)
+    state.visibleIndices[1] = 18;
+
+    const elAbove = addElement(mockCtx.dom.content, 10);
+    const elInside = addElement(mockCtx.dom.content, 18);
+    plugin.hooks!.onCommit!(state);
+
+    track.classList.add("vlist-scrollbar--dragging");
+    mockCtx.scrollCalls.length = 0;
+    triggerMeasurement(elAbove, 30); // -20 above the viewport
+    triggerMeasurement(elInside, 70); // +20 inside; total unchanged
+
+    expect(mockCtx.engineState.scrollPosition).toBe(700);
+
+    for (const h of mockCtx.destroyHandlers) h();
+    plugin.destroy!();
+    mockCtx.cleanup();
+  });
 });

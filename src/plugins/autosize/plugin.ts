@@ -474,27 +474,32 @@ export function autosize<T extends VListItem = VListItem>(
         const publishSize = shouldPin || atEnd || nearEnd || animatingToEnd || !isScrolling || customThumb;
 
         if (pendingScrollDelta) {
-          // The corrected position may exceed the previous native limit.
-          // Publish the whole height when this frame is allowed to. While a
-          // scroll is in progress, publish only the pixels the shift needs,
-          // so a native thumb does not take on the full measured range and
-          // the anchor is not clamped back by the old height.
-          if (publishSize) {
-            updateContentSize();
-          } else {
-            const raw = storedCtx!.dom.content.style[sizeProp];
-            // A percentage is the synthetic stage. parseFloat("100%") is 100,
-            // and writing pixels there builds a native range. A native list,
-            // including page(), publishes a px height.
-            if (raw.endsWith("px")) {
-              const published = parseFloat(raw);
-              const needed = scroll.getPixelEquivalent() + pendingScrollDelta + engineState.containerSize;
-              if (!(published >= needed)) {
-                storedCtx!.dom.content.style[sizeProp] = Math.min(needed, MAX_VIRTUAL_SIZE) + "px";
+          // Held at the end on a custom thumb: a compensating shrink above
+          // and grow inside leaves the total unchanged, and shifting would
+          // walk the list off the end with nothing to put it back.
+          if (!(customThumb && atEnd)) {
+            // The corrected position may exceed the previous native limit.
+            // Publish the whole height when this frame is allowed to. While a
+            // scroll is in progress, publish only the pixels the shift needs,
+            // so a native thumb does not take on the full measured range and
+            // the anchor is not clamped back by the old height.
+            if (publishSize) {
+              updateContentSize();
+            } else {
+              const raw = storedCtx!.dom.content.style[sizeProp];
+              // A percentage is the synthetic stage. parseFloat("100%") is 100,
+              // and writing pixels there builds a native range. A native list,
+              // including page(), publishes a px height.
+              if (raw.endsWith("px")) {
+                const published = parseFloat(raw);
+                const needed = scroll.getPixelEquivalent() + pendingScrollDelta + engineState.containerSize;
+                if (!(published >= needed)) {
+                  storedCtx!.dom.content.style[sizeProp] = Math.min(needed, MAX_VIRTUAL_SIZE) + "px";
+                }
               }
             }
+            ctx.scroll.shiftBy(pendingScrollDelta);
           }
-          ctx.scroll.shiftBy(pendingScrollDelta);
           pendingScrollDelta = 0;
         }
 
