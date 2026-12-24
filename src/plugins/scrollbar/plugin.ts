@@ -39,6 +39,7 @@ export function scrollbar<T extends VListItem = VListItem>(
 ): VListPlugin<T, ScrollbarMethods> {
   let sb: Scrollbar | null = null;
   let engineState: EngineState;
+  let getScroll = (): number => 0;
   let mainAxisPadding = 0;
   let lastBoundsTotal = 0;
   let lastBoundsContainer = 0;
@@ -64,6 +65,7 @@ export function scrollbar<T extends VListItem = VListItem>(
       const isX = resolvedConfig.axis.primary === "x";
 
       engineState = ctx.getState();
+      getScroll = ctx.scroll.getPixelEquivalent;
       mainAxisPadding = resolvedConfig.mainAxisPadding;
 
       // Route through ctx.scroll.to so the position reaches a logical handler's
@@ -136,9 +138,10 @@ export function scrollbar<T extends VListItem = VListItem>(
 
     hooks: {
       onAfterScroll(scrollPosition: number): void {
-        const before = engineState.scrollPosition;
+        const before = getScroll();
         syncBounds();
-        sb?.updatePosition(engineState.scrollPosition !== before ? engineState.scrollPosition : scrollPosition);
+        const after = getScroll();
+        sb?.updatePosition(after !== before ? after : scrollPosition);
         sb?.show();
       },
 
