@@ -228,6 +228,7 @@ export const createScrollbar = (
   let isHovering = false;
   let dragPointerPos = 0;
   let dragOffset = 0;
+  let dragHeldAtEnd = false;
   let syncingDrag = false;
   let currentScrollPosition = 0;
   let hideTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -410,6 +411,7 @@ export const createScrollbar = (
 
     // Effective track length shrinks by the margin on both ends (start + end along scroll axis)
     const trackLength = Math.max(0, containerSize - scrollAxisStartPad - scrollAxisEndPad);
+    const prevTravel = maxThumbTravel;
 
     // Calculate thumb size (proportional to visible content, scaled to track)
     const scrollRatio = containerSize / totalSize;
@@ -419,10 +421,14 @@ export const createScrollbar = (
     // Calculate max thumb travel distance
     maxThumbTravel = trackLength - thumbSize;
 
-    // While held at or past the end, follow growth to the new end; mid-list,
-    // leave scroll position to autosize anchoring until the next pointer move.
-    if (isDragging && dragPointerPos - dragOffset >= maxThumbTravel) applyDragPosition();
-    else updatePosition(currentScrollPosition);
+    // Held at the end is decided from the travel before this update: growth
+    // shrinks the thumb and lengthens travel, so the old guard would drop out.
+    // Keep following while the pointer has not moved; a grab offset larger
+    // than the shrunken thumb must not stop the pointer reaching the track end.
+    if (isDragging && (dragHeldAtEnd || dragPointerPos - dragOffset >= prevTravel || atTrackEnd())) {
+      dragHeldAtEnd = true;
+      applyDragPosition();
+    } else updatePosition(currentScrollPosition);
 
     if (!autoHide) {
       show();
@@ -552,16 +558,25 @@ export const createScrollbar = (
     const id = pointerId, target = captureTarget;
     pointerId = null; captureTarget = null;
     isDragging = false;
+    dragHeldAtEnd = false;
     track.classList.remove(`${classPrefix}-scrollbar--dragging`);
     clearRepeat();
     if (id !== null && target?.hasPointerCapture(id)) target.releasePointerCapture(id);
     scheduleHide();
   };
 
+  const atTrackEnd = (): boolean =>
+    dragPointerPos >= track.getBoundingClientRect()[rectStart] + maxThumbTravel + thumbSize;
+  const markHeldAtEnd = (): void => {
+    dragHeldAtEnd = dragPointerPos - dragOffset >= maxThumbTravel || atTrackEnd();
+  };
+
   const applyDragPosition = (): void => {
     const maxScroll = totalSize - containerSize;
     if (syncingDrag || maxThumbTravel <= 0 || maxScroll <= 0) return;
-    const position = Math.max(0, Math.min(dragPointerPos - dragOffset, maxThumbTravel)) / maxThumbTravel * maxScroll;
+    let thumbPos = dragPointerPos - dragOffset;
+    if (thumbPos < maxThumbTravel && atTrackEnd()) thumbPos = maxThumbTravel;
+    const position = Math.max(0, Math.min(thumbPos, maxThumbTravel)) / maxThumbTravel * maxScroll;
     syncingDrag = true;
     try {
       // Immediate visual response even if the consumer's scroll event is deferred.
@@ -583,6 +598,7 @@ export const createScrollbar = (
     if (isDragging) {
       dragPointerPos = mousePos(event);
       dragOffset = dragPointerPos - (lastThumbPosition > 0 ? lastThumbPosition : 0);
+      markHeldAtEnd();
       track.classList.add(`${classPrefix}-scrollbar--dragging`);
     } else if (clickBehavior === 'jump') {
       handleTrackClick(event);
@@ -601,6 +617,7 @@ export const createScrollbar = (
     if (!isDragging || event.pointerId !== pointerId) return;
     event.stopPropagation();
     dragPointerPos = mousePos(event);
+    markHeldAtEnd();
     applyDragPosition();
   };
 

@@ -1894,6 +1894,67 @@ describe("createScrollbar", () => {
       expect(onScrollMock).not.toHaveBeenCalled();
     }));
 
+    it.serial("keeps following the end when growth shrinks the thumb under a pointer held at the exact end", () => withFakeTimers(() => {
+      // 80-item fixture: 2880 → 4604 px in a 240 px list. Thumb starts above
+      // minThumbSize (≈19.67) and shrinks to 15, so travel grows 216.33 → 221.
+      scrollbar = createScrollbar(viewport, onScrollMock, { autoHide: false });
+      scrollbar.updateBounds(2880, 240);
+      scrollbar.updatePosition(2640);
+
+      const track = viewport.querySelector(".vlist-scrollbar") as HTMLElement;
+      const thumb = viewport.querySelector(".vlist-scrollbar__thumb") as HTMLElement;
+      track.getBoundingClientRect = () => ({
+        top: 0, left: 0, right: 8, bottom: 236,
+        width: 8, height: 236, x: 0, y: 0, toJSON: () => ({}),
+      });
+
+      thumb.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, pointerType: "mouse", clientY: 236, bubbles: true }));
+      dispatchCaptured(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientY: 236, bubbles: true }));
+      expect(onScrollMock).toHaveBeenLastCalledWith(2640);
+
+      onScrollMock.mockClear();
+      scrollbar.updateBounds(4604, 240); // maxScroll 4364, travel 221
+      expect(onScrollMock).toHaveBeenLastCalledWith(4364);
+      expect(parseTranslateY(thumb)).toBeCloseTo(221, 1);
+
+      // One pointer move along the bottom after the growth must still reach the end
+      // even though the grab offset (old thumb ≈19.67) is larger than the shrunken thumb.
+      dispatchCaptured(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientY: 236, bubbles: true }));
+      expect(onScrollMock).toHaveBeenLastCalledWith(4364);
+      expect(parseTranslateY(thumb)).toBeCloseTo(221, 1);
+
+      dispatchCaptured(new PointerEvent("pointerup", { pointerId: 1, pointerType: "mouse", bubbles: true }));
+    }));
+
+    it.serial("keeps following the end when growth lengthens travel under a pointer held past the end", () => withFakeTimers(() => {
+      // 20-item fixture: 800 → 2400 px in a 400 px list. Travel grows by 132 px,
+      // so even a pointer 48 px past the end drops out of the old guard.
+      scrollbar = createScrollbar(viewport, onScrollMock, { autoHide: false });
+      scrollbar.updateBounds(800, 400);
+      scrollbar.updatePosition(400);
+
+      const track = viewport.querySelector(".vlist-scrollbar") as HTMLElement;
+      const thumb = viewport.querySelector(".vlist-scrollbar__thumb") as HTMLElement;
+      track.getBoundingClientRect = () => ({
+        top: 0, left: 0, right: 8, bottom: 396,
+        width: 8, height: 396, x: 0, y: 0, toJSON: () => ({}),
+      });
+
+      thumb.dispatchEvent(new PointerEvent("pointerdown", { pointerId: 1, pointerType: "mouse", clientY: 396, bubbles: true }));
+      dispatchCaptured(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientY: 444, bubbles: true }));
+      expect(onScrollMock).toHaveBeenLastCalledWith(400);
+
+      onScrollMock.mockClear();
+      scrollbar.updateBounds(2400, 400); // maxScroll 2000, travel 330
+      expect(onScrollMock).toHaveBeenLastCalledWith(2000);
+      expect(parseTranslateY(thumb)).toBeCloseTo(330, 1);
+
+      dispatchCaptured(new PointerEvent("pointermove", { pointerId: 1, pointerType: "mouse", clientY: 444, bubbles: true }));
+      expect(onScrollMock).toHaveBeenLastCalledWith(2000);
+
+      dispatchCaptured(new PointerEvent("pointerup", { pointerId: 1, pointerType: "mouse", bubbles: true }));
+    }));
+
     it.serial("preserves scroll position when bounds grow mid-track while pointer is still, then maps next move from track position", () => withFakeTimers(() => {
       scrollbar = createScrollbar(viewport, onScrollMock, { autoHide: false, minThumbSize: 20 });
       scrollbar.updateBounds(10000, 400); // maxScroll = 9600, maxThumbTravel = 376
