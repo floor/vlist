@@ -206,10 +206,6 @@ export const createScrollbar = (
 
   const clickBehavior = rawClickBehavior === 'page' ? 'scroll' : rawClickBehavior;
   const attachTo = parent ?? viewport;
-  const barClass = `${classPrefix}-scrollbar`;
-  const visibleClass = `${barClass}--visible`;
-  const draggingClass = `${barClass}--dragging`;
-  const gutterClass = `${classPrefix}-viewport--gutter`;
 
   const pad = resolvePadding(config.padding);
 
@@ -256,7 +252,9 @@ export const createScrollbar = (
   // Axis helpers — select CSS property / mouse coordinate once
   const thumbSizeProp = isX ? "width" : "height";
   const translateFn = isX ? "translateX" : "translateY";
-  const mousePos = (e: MouseEvent): number => isX ? e.clientX : e.clientY;
+  const mousePos = isX
+    ? (e: MouseEvent) => e.clientX
+    : (e: MouseEvent) => e.clientY;
   const rectStart = isX ? "left" : "top";
 
   // DOM elements
@@ -287,17 +285,17 @@ export const createScrollbar = (
   const setStyle = (name: string, value: string): void => attachTo.style.setProperty(cssVar + name, value);
 
   const setupDOM = (): void => {
-    track.className = barClass;
+    track.className = `${classPrefix}-scrollbar`;
     track.setAttribute('role', 'scrollbar');
     track.setAttribute('aria-controls', viewport.id);
     track.setAttribute('aria-orientation', isX ? 'horizontal' : 'vertical');
     track.setAttribute('aria-label', viewport.getAttribute('aria-label') || 'Scroll');
     track.setAttribute('aria-valuemin', '0');
     track.tabIndex = 0;
-    thumb.className = `${barClass}__thumb`;
+    thumb.className = `${classPrefix}-scrollbar__thumb`;
 
     if (isX) {
-      track.classList.add(`${barClass}--horizontal`);
+      track.classList.add(`${classPrefix}-scrollbar--horizontal`);
     }
 
     if (config.padding !== undefined) {
@@ -314,9 +312,9 @@ export const createScrollbar = (
     // Edge zone — covers the padding margin + track area along the scrollbar edge.
     // Always present so clicks in the padding margin are captured regardless of showOnHover.
     // pointer-events:auto so events fire even when the track is hidden (opacity:0).
-    hoverZone.className = `${barClass}__hover`;
+    hoverZone.className = `${classPrefix}-scrollbar__hover`;
     if (isX) {
-      hoverZone.classList.add(`${barClass}__hover--horizontal`);
+      hoverZone.classList.add(`${classPrefix}-scrollbar__hover--horizontal`);
       hoverZone.style.height = `${hoverZoneWidth}px`;
     } else {
       hoverZone.style.width = `${hoverZoneWidth}px`;
@@ -360,7 +358,7 @@ export const createScrollbar = (
     clearHideTimeout();
 
     if (!visible) {
-      track.classList.add(visibleClass);
+      track.classList.add(`${classPrefix}-scrollbar--visible`);
       visible = true;
     }
 
@@ -373,7 +371,7 @@ export const createScrollbar = (
   const hide = (): void => {
     if (isDragging || isHovering || document.activeElement === track) return;
 
-    track.classList.remove(visibleClass);
+    track.classList.remove(`${classPrefix}-scrollbar--visible`);
     visible = false;
   };
 
@@ -383,7 +381,7 @@ export const createScrollbar = (
 
   const hideTrack = (): void => {
     track.style.display = "none";
-    track.classList.remove(visibleClass);
+    track.classList.remove(`${classPrefix}-scrollbar--visible`);
     visible = false;
   };
 
@@ -396,7 +394,7 @@ export const createScrollbar = (
     if (nativeBar) {
       hideTrack();
       hoverZone.style.display = "none";
-      viewport.classList.remove(gutterClass);
+      viewport.classList.remove(`${classPrefix}-viewport--gutter`);
       return;
     }
     syncTrackOffset();
@@ -412,6 +410,7 @@ export const createScrollbar = (
 
     // Effective track length shrinks by the margin on both ends (start + end along scroll axis)
     const trackLength = Math.max(0, containerSize - scrollAxisStartPad - scrollAxisEndPad);
+    const prevTravel = maxThumbTravel;
 
     // Calculate thumb size (proportional to visible content, scaled to track)
     const scrollRatio = containerSize / totalSize;
@@ -421,15 +420,18 @@ export const createScrollbar = (
     // Calculate max thumb travel distance
     maxThumbTravel = trackLength - thumbSize;
 
-    // dragHeldAtEnd is set on pointer down/move from the travel at that moment.
-    // Keep following while the pointer has not moved, even after growth shrinks
-    // the thumb and lengthens travel.
-    if (isDragging && (dragHeldAtEnd || pointerAtEnd())) {
+    // Held at the end is decided from the travel before this update: growth
+    // shrinks the thumb and lengthens travel, so the old guard would drop out.
+    // Keep following while the pointer has not moved; a grab offset larger
+    // than the shrunken thumb must not stop the pointer reaching the track end.
+    if (isDragging && (dragHeldAtEnd || dragPointerPos - dragOffset >= prevTravel || atTrackEnd())) {
       dragHeldAtEnd = true;
       applyDragPosition();
     } else updatePosition(currentScrollPosition);
 
-    if (!autoHide) show();
+    if (!autoHide) {
+      show();
+    }
   };
 
   const updatePosition = (scrollTop: number): void => {
@@ -466,14 +468,15 @@ export const createScrollbar = (
     const cache = getSizeCache?.();
     const step = cache?.getSize(cache.indexAtOffset(currentScrollPosition)) ?? 40;
     let position = currentScrollPosition;
-    const key = event.key;
-    if (key === (isX ? 'ArrowLeft' : 'ArrowUp')) position -= step;
-    else if (key === (isX ? 'ArrowRight' : 'ArrowDown')) position += step;
-    else if (key === 'PageUp') position -= containerSize;
-    else if (key === 'PageDown') position += containerSize;
-    else if (key === 'Home') position = 0;
-    else if (key === 'End') position = totalSize;
-    else return;
+    switch (event.key) {
+      case isX ? 'ArrowLeft' : 'ArrowUp': position -= step; break;
+      case isX ? 'ArrowRight' : 'ArrowDown': position += step; break;
+      case 'PageUp': position -= containerSize; break;
+      case 'PageDown': position += containerSize; break;
+      case 'Home': position = 0; break;
+      case 'End': position = totalSize; break;
+      default: return;
+    }
     event.preventDefault();
     onScroll(Math.max(0, Math.min(position, Math.max(0, totalSize - containerSize))));
     show();
@@ -490,8 +493,11 @@ export const createScrollbar = (
     const maxScroll = totalSize - containerSize;
     const trackRect = track.getBoundingClientRect();
     const clickPos = mousePos(e) - trackRect[rectStart];
-    const clampedThumbStart = Math.max(0, Math.min(clickPos - thumbSize / 2, maxThumbTravel));
-    onScroll(clampedThumbStart / maxThumbTravel * maxScroll);
+    const clampedThumbStart = Math.max(
+      0,
+      Math.min(clickPos - thumbSize / 2, maxThumbTravel),
+    );
+    onScroll((clampedThumbStart / maxThumbTravel) * maxScroll);
     show();
   };
 
@@ -522,6 +528,11 @@ export const createScrollbar = (
     return true;
   };
 
+  // 'scroll' — immediate first scroll by one containerSize toward click
+  const firePageScroll = (): void => {
+    if (stepPageScroll(containerSize)) show();
+  };
+
   // Continuous RAF loop — runs after initial delay while mouse is held
   const tickContinuousScroll = (timestamp: number): void => {
     // First frame: record baseline time and reschedule without scrolling
@@ -547,21 +558,23 @@ export const createScrollbar = (
     pointerId = null; captureTarget = null;
     isDragging = false;
     dragHeldAtEnd = false;
-    track.classList.remove(draggingClass);
+    track.classList.remove(`${classPrefix}-scrollbar--dragging`);
     clearRepeat();
     if (id !== null && target?.hasPointerCapture(id)) target.releasePointerCapture(id);
     scheduleHide();
   };
 
-  const pointerAtEnd = (): boolean =>
-    dragPointerPos - dragOffset >= maxThumbTravel
-    || dragPointerPos >= track.getBoundingClientRect()[rectStart] + maxThumbTravel + thumbSize;
+  const atTrackEnd = (): boolean =>
+    dragPointerPos >= track.getBoundingClientRect()[rectStart] + maxThumbTravel + thumbSize;
+  const markHeldAtEnd = (): void => {
+    dragHeldAtEnd = dragPointerPos - dragOffset >= maxThumbTravel || atTrackEnd();
+  };
 
   const applyDragPosition = (): void => {
     const maxScroll = totalSize - containerSize;
     if (syncingDrag || maxThumbTravel <= 0 || maxScroll <= 0) return;
     let thumbPos = dragPointerPos - dragOffset;
-    if (thumbPos < maxThumbTravel && pointerAtEnd()) thumbPos = maxThumbTravel;
+    if (thumbPos < maxThumbTravel && atTrackEnd()) thumbPos = maxThumbTravel;
     const position = Math.max(0, Math.min(thumbPos, maxThumbTravel)) / maxThumbTravel * maxScroll;
     syncingDrag = true;
     try {
@@ -584,14 +597,14 @@ export const createScrollbar = (
     if (isDragging) {
       dragPointerPos = mousePos(event);
       dragOffset = dragPointerPos - (lastThumbPosition > 0 ? lastThumbPosition : 0);
-      dragHeldAtEnd = pointerAtEnd();
-      track.classList.add(draggingClass);
+      markHeldAtEnd();
+      track.classList.add(`${classPrefix}-scrollbar--dragging`);
     } else if (clickBehavior === 'jump') {
       handleTrackClick(event);
     } else {
       pageClickPos = mousePos(event) - track.getBoundingClientRect()[rectStart];
       pageScrollPosition = currentScrollPosition;
-      if (stepPageScroll(containerSize)) show();
+      firePageScroll();
       repeatTimeout = setTimeout(() => {
         repeatRafId = requestAnimationFrame(tickContinuousScroll);
       }, PAGE_SCROLL_INITIAL_DELAY);
@@ -603,7 +616,7 @@ export const createScrollbar = (
     if (!isDragging || event.pointerId !== pointerId) return;
     event.stopPropagation();
     dragPointerPos = mousePos(event);
-    dragHeldAtEnd = pointerAtEnd();
+    markHeldAtEnd();
     applyDragPosition();
   };
 
@@ -612,13 +625,17 @@ export const createScrollbar = (
   // =============================================================================
 
   const handleViewportEnter = (): void => {
-    if (showOnViewportEnter) show();
+    if (showOnViewportEnter) {
+      show();
+    }
   };
 
   const handleViewportLeave = (): void => {
     if (!isDragging) {
       isHovering = false;
-      if (autoHide) scheduleHide();
+      if (autoHide) {
+        scheduleHide();
+      }
     }
   };
 
@@ -638,7 +655,9 @@ export const createScrollbar = (
 
   const handleScrollbarAreaLeave = (): void => {
     isHovering = false;
-    if (!isDragging && autoHide) scheduleHide();
+    if (!isDragging && autoHide) {
+      scheduleHide();
+    }
   };
 
   const styleNames = ['width', 'radius', 'thumb-color', 'track-color'];
@@ -668,7 +687,7 @@ export const createScrollbar = (
     for (let i = 0; i < styleNames.length; i++) setStyle(styleNames[i]!, values[i]!);
     appliedSizing = values.slice(0, 2);
     hoverZone.style.display = enabled ? '' : 'none';
-    viewport.classList.toggle(gutterClass, enabled && !!config.gutter);
+    viewport.classList.toggle(`${classPrefix}-viewport--gutter`, enabled && !!config.gutter);
     if (!enabled) handlePointerEnd();
     updateBounds(totalSize, containerSize);
   };
@@ -686,7 +705,7 @@ export const createScrollbar = (
     clearHideTimeout();
     for (const remove of removeListeners) remove();
     for (let i = 0; i < styleNames.length; i++) setStyle(styleNames[i]!, originalStyles[i]!);
-    viewport.classList.remove(gutterClass);
+    viewport.classList.remove(`${classPrefix}-viewport--gutter`);
     hoverZone.remove();
 
     // Remove inline CSS variable overrides
@@ -742,7 +761,7 @@ export const createScrollbar = (
       return;
     }
     hoverZone.style.display = enabled ? "" : "none";
-    viewport.classList.toggle(gutterClass, enabled && !!config.gutter);
+    viewport.classList.toggle(`${classPrefix}-viewport--gutter`, enabled && !!config.gutter);
     updateBounds(totalSize, containerSize);
     show();
   };
