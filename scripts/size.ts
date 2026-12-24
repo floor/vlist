@@ -212,7 +212,9 @@ export const BUDGET_BYTES: Record<ScenarioName, number> = {
   // standing rule 2026-11-19 "do not block because of the budget. just raise").
   selection: kb(14.586),
   data: kb(15.45),
-  scrollbar: kb(13.53),
+  // Keeping a held thumb at the end while rows are measured: measured
+  // 13922 B gzipped. +1% is 14061.22, so the pin is 14062.
+  scrollbar: kb(13.733),
   sortable: kb(14.26),
   // #550 core inset: measured 16549 B gzipped. +1% is 16714.49, so the pin is
   // the smallest kb() value at or above it. #550 core inset.

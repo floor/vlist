@@ -17,7 +17,7 @@ This changelog starts at v1.5.4, the first version published under the `vlist` p
 
 ### Fixed
 
-- **scrollbar, autosize**: Custom scrollbar thumb drag with `autosize()` stays under the pointer near the end of the list in Auto and Synthetic modes, including when growth shrinks the thumb, and a row above the viewport still anchors during a mid-list custom drag (#596).
+- **scrollbar, autosize**: Custom scrollbar thumb drag with `autosize()` stays under the pointer near the end of the list in Auto and Synthetic modes, including when growth shrinks the thumb, and a row above the viewport still anchors during a mid-list custom drag (#596). The `scrollbar()` bundle is 13,922 bytes gzipped; its budget is 14,062 bytes.
 
 ## [3.12.0] - 2026-12-16
 
